@@ -24,15 +24,24 @@ import {
   Info,
   Navigation,
   ExternalLink,
-  Compass
+  Compass,
+  CreditCard,
+  Trash2,
+  Plus,
+  Flame,
+  FileCheck,
+  TrendingUp,
+  Receipt,
+  AlertCircle
 } from 'lucide-react';
-import { Vehicle, Driver, FuelLog, AccidentClaim, GPSLocation, MissionOrder } from '../types.js';
+import { Vehicle, Driver, FuelLog, AccidentClaim, GPSLocation, MissionOrder, FuelVoucher, RefuelType } from '../types.js';
 
 interface DriverPwaAppProps {
   vehicles: Vehicle[];
   drivers: Driver[];
   fuelLogs: FuelLog[];
   missions?: MissionOrder[];
+  fuelVouchers?: FuelVoucher[];
   onRefreshData?: () => void;
   onClosePwa?: () => void;
 }
@@ -50,6 +59,7 @@ export const DriverPwaApp: React.FC<DriverPwaAppProps> = ({
   drivers,
   fuelLogs,
   missions,
+  fuelVouchers,
   onRefreshData,
   onClosePwa,
 }) => {
@@ -96,7 +106,32 @@ export const DriverPwaApp: React.FC<DriverPwaAppProps> = ({
   const assignedVehicle = vehicles.find(v => v.plate === activeDriver?.assignedVehiclePlate) || vehicles[0];
 
   // Active form modal
-  const [activeModal, setActiveModal] = useState<'fuel' | 'odometer' | 'accident' | 'qr' | 'install' | 'mission_order' | null>(null);
+  const [activeModal, setActiveModal] = useState<'fuel' | 'odometer' | 'accident' | 'qr' | 'install' | 'mission_order' | 'fuel_voucher' | null>(null);
+
+  // Bons de ravitaillement (Fuel Vouchers) State & auto-fetch
+  const [localVouchers, setLocalVouchers] = useState<FuelVoucher[]>(fuelVouchers || []);
+  const [previewVoucher, setPreviewVoucher] = useState<FuelVoucher | null>(null);
+
+  useEffect(() => {
+    if (fuelVouchers && fuelVouchers.length > 0) {
+      setLocalVouchers(fuelVouchers);
+    } else {
+      fetch('/api/fleet/fuel/vouchers')
+        .then(r => r.ok ? r.json() : [])
+        .then(data => {
+          if (Array.isArray(data) && data.length > 0) setLocalVouchers(data);
+        })
+        .catch(() => {});
+    }
+  }, [fuelVouchers]);
+
+  // Active fuel voucher for this driver/vehicle
+  const activeFuelVoucher = localVouchers.find(v => 
+    (v.driverId === activeDriver?.id || v.vehiclePlate === assignedVehicle?.plate) && 
+    v.status === 'emis'
+  ) || localVouchers.find(v => v.status === 'emis')
+    || localVouchers.find(v => v.vehiclePlate === assignedVehicle?.plate)
+    || localVouchers[0];
 
   // Listen for native beforeinstallprompt (Android Chrome / Edge)
   useEffect(() => {
@@ -118,24 +153,76 @@ export const DriverPwaApp: React.FC<DriverPwaAppProps> = ({
     || missions?.find(m => m.vehiclePlate === assignedVehicle?.plate)
     || missions?.[0];
 
-  // Fuel Form state
+  // Fuel / Refuel Form state (synchronisé avec les bons et calcul de surconsommation)
+  const [refuelType, setRefuelType] = useState<RefuelType>('plein_complet');
   const [fuelAmount, setFuelAmount] = useState<string>('4500');
   const [fuelLiters, setFuelLiters] = useState<string>('155');
   const [fuelStation, setFuelStation] = useState<string>('Station Naftal - Alger');
   const [fuelType, setFuelType] = useState<'gasoil' | 'sans_plomb'>('gasoil');
+  const [fuelOdometer, setFuelOdometer] = useState<string>(assignedVehicle?.mileage ? String(assignedVehicle.mileage) : '124500');
+  const [selectedVoucherNumber, setSelectedVoucherNumber] = useState<string>('');
   const [ticketImage, setTicketImage] = useState<string | null>(null);
   const [isOcrProcessing, setIsOcrProcessing] = useState<boolean>(false);
   const [ocrSuccessMessage, setOcrSuccessMessage] = useState<string | null>(null);
 
+  // Sync odometer & voucher with vehicle changes
+  useEffect(() => {
+    if (assignedVehicle?.mileage) {
+      setFuelOdometer(String(assignedVehicle.mileage));
+      setOdometerValue(String(assignedVehicle.mileage));
+    }
+  }, [assignedVehicle]);
+
+  useEffect(() => {
+    if (activeFuelVoucher) {
+      setSelectedVoucherNumber(activeFuelVoucher.voucherNumber);
+      if (activeFuelVoucher.stationName) setFuelStation(activeFuelVoucher.stationName);
+      if (activeFuelVoucher.refuelType) setRefuelType(activeFuelVoucher.refuelType);
+      if (activeFuelVoucher.estimatedAmountDZD) setFuelAmount(String(activeFuelVoucher.estimatedAmountDZD));
+      if (activeFuelVoucher.quantityRequestedLiters) setFuelLiters(String(activeFuelVoucher.quantityRequestedLiters));
+    }
+  }, [activeFuelVoucher]);
+
+  // Dynamic Consumption Calculation & Overconsumption detection
+  const currentFuelOdo = parseFloat(fuelOdometer) || 0;
+  const previousVehicleOdo = assignedVehicle?.mileage || (fuelLogs[0]?.odometerKm || 0);
+  const fuelDeltaKm = (currentFuelOdo > previousVehicleOdo) ? (currentFuelOdo - previousVehicleOdo) : 0;
+  const parsedFuelLiters = parseFloat(fuelLiters) || 0;
+  const calculatedConsumptionL100 = (fuelDeltaKm > 0 && parsedFuelLiters > 0) 
+    ? parseFloat(((parsedFuelLiters / fuelDeltaKm) * 100).toFixed(1)) 
+    : null;
+  const nominalConsumption = assignedVehicle?.averageConsumption || (assignedVehicle?.vehicleCategory === 'PL' ? 26.0 : 7.5);
+  const isOverconsumptionDetected = calculatedConsumptionL100 !== null && calculatedConsumptionL100 > (nominalConsumption * 1.25);
+
   // Odometer Form state
   const [odometerValue, setOdometerValue] = useState<string>(assignedVehicle?.mileage ? String(assignedVehicle.mileage) : '124500');
 
-  // Accident Form state
+  // Accident Form state with Multi-photos
   const [accidentLocation, setAccidentLocation] = useState<string>('Autoroute Est-Ouest, Sortie Zéralda');
   const [accidentSeverity, setAccidentSeverity] = useState<'minor' | 'moderate' | 'severe'>('minor');
   const [accidentDescription, setAccidentDescription] = useState<string>('Accrochage pare-chocs arrière suite à ralentissement.');
-  const [accidentPhoto, setAccidentPhoto] = useState<string | null>(null);
+  const [accidentPhotos, setAccidentPhotos] = useState<string[]>([]);
   const [accidentThirdParty, setAccidentThirdParty] = useState<string>('Véhicule tiers: Hyundai Accent 01234-115-16');
+
+  // Multi-photos handlers
+  const handleAccidentPhotos = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    Array.from(files).forEach(file => {
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const dataUrl = ev.target?.result as string;
+        if (dataUrl) {
+          setAccidentPhotos(prev => [...prev, dataUrl]);
+        }
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+
+  const removeAccidentPhoto = (index: number) => {
+    setAccidentPhotos(prev => prev.filter((_, i) => i !== index));
+  };
 
   // Submitting state
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
@@ -318,7 +405,8 @@ export const DriverPwaApp: React.FC<DriverPwaAppProps> = ({
             if (data.extracted.amountDZD) setFuelAmount(String(data.extracted.amountDZD));
             if (data.extracted.liters) setFuelLiters(String(data.extracted.liters));
             if (data.extracted.stationName) setFuelStation(data.extracted.stationName);
-            setOcrSuccessMessage(`Ticket Naftal analysé par l'IA : ${data.extracted.amountDZD || 4500} DA (${data.extracted.liters || 155}L)`);
+            if (data.extracted.odometerKm) setFuelOdometer(String(data.extracted.odometerKm));
+            setOcrSuccessMessage(`Ticket Naftal analysé par l'IA : ${data.extracted.amountDZD || 4500} DA (${data.extracted.liters || 155}L)${data.extracted.odometerKm ? ` • Odomètre: ${data.extracted.odometerKm} km` : ''}`);
           }
         } catch (ocrErr) {
           console.error('OCR error:', ocrErr);
@@ -332,7 +420,7 @@ export const DriverPwaApp: React.FC<DriverPwaAppProps> = ({
     reader.readAsDataURL(file);
   };
 
-  // Submit Fuel
+  // Submit Fuel / Ravitaillement Carburant
   const handleSubmitFuel = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
@@ -342,10 +430,17 @@ export const DriverPwaApp: React.FC<DriverPwaAppProps> = ({
       driverName: activeDriver?.name || 'Conducteur',
       driverPhone: activeDriver?.phone || '+213560383640',
       amountDZD: parseFloat(fuelAmount) || 4500,
-      liters: parseFloat(fuelLiters) || 155,
+      liters: parsedFuelLiters || 155,
       stationName: fuelStation || 'Station Naftal',
       receiptPhotoUrl: ticketImage || undefined,
       fuelType,
+      refuelType,
+      odometerKm: currentFuelOdo > 0 ? currentFuelOdo : undefined,
+      previousOdometerKm: previousVehicleOdo > 0 ? previousVehicleOdo : undefined,
+      distanceDrivenKm: fuelDeltaKm > 0 ? fuelDeltaKm : undefined,
+      calculatedConsumption: calculatedConsumptionL100 || undefined,
+      isOverconsumption: isOverconsumptionDetected,
+      voucherNumber: selectedVoucherNumber || undefined,
       gpsCoordinates: gpsLocation || undefined,
     };
 
@@ -357,7 +452,10 @@ export const DriverPwaApp: React.FC<DriverPwaAppProps> = ({
           body: JSON.stringify(payload),
         });
         if (res.ok) {
-          setFeedbackSuccess(`Plein de ${payload.amountDZD.toLocaleString()} DA enregistré avec succès !`);
+          setFeedbackSuccess(
+            `Ravitaillement de ${payload.amountDZD.toLocaleString('fr-DZ')} DA enregistré avec succès !` +
+            (calculatedConsumptionL100 ? ` (${calculatedConsumptionL100} L/100 km)` : '')
+          );
           if (onRefreshData) onRefreshData();
         }
       } catch {
@@ -407,7 +505,7 @@ export const DriverPwaApp: React.FC<DriverPwaAppProps> = ({
     setActiveModal(null);
   };
 
-  // Submit Accident
+  // Submit Accident (avec multi-photos)
   const handleSubmitAccident = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
@@ -418,7 +516,7 @@ export const DriverPwaApp: React.FC<DriverPwaAppProps> = ({
       location: accidentLocation,
       description: accidentDescription,
       severity: accidentSeverity,
-      photos: accidentPhoto ? [accidentPhoto] : [],
+      photos: accidentPhotos,
       thirdPartyInfo: accidentThirdParty,
       gpsCoordinates: gpsLocation || undefined,
     };
@@ -432,7 +530,7 @@ export const DriverPwaApp: React.FC<DriverPwaAppProps> = ({
         });
         if (res.ok) {
           const data = await res.json();
-          setFeedbackSuccess(`Dossier sinistre créé immédiatement avec le n° ${data.claim?.claimNumber || 'CAAT-DZ-99'}`);
+          setFeedbackSuccess(`Dossier sinistre créé immédiatement avec le n° ${data.claim?.claimNumber || 'CAAT-DZ-99'} (${accidentPhotos.length} photo(s) transmise(s))`);
           if (onRefreshData) onRefreshData();
         }
       } catch {
@@ -444,7 +542,7 @@ export const DriverPwaApp: React.FC<DriverPwaAppProps> = ({
 
     setIsSubmitting(false);
     setActiveModal(null);
-    setAccidentPhoto(null);
+    setAccidentPhotos([]);
   };
 
   const queueOfflineAction = (type: 'fuel' | 'odometer' | 'accident', data: any) => {
@@ -692,25 +790,110 @@ export const DriverPwaApp: React.FC<DriverPwaAppProps> = ({
         </div>
       )}
 
+      {/* Bon de Ravitaillement Embarqué (Autorisation de Dotation & Carburant) */}
+      {activeFuelVoucher && (
+        <div className="p-4 bg-gradient-to-br from-amber-950/40 via-slate-900 to-slate-900 border-b border-amber-500/30">
+          <div className="flex items-center justify-between mb-2">
+            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase bg-amber-500/20 text-amber-300 border border-amber-500/40 flex items-center gap-1.5">
+              <Flame className="w-3 h-3 text-amber-400" /> Bon de Ravitaillement Embarqué
+            </span>
+            <div className="flex items-center gap-1.5">
+              <span className={`px-2 py-0.2 rounded text-[9px] font-bold ${
+                activeFuelVoucher.status === 'emis' 
+                  ? 'bg-amber-500/30 text-amber-300 border border-amber-500/50' 
+                  : 'bg-emerald-500/30 text-emerald-300 border border-emerald-500/50'
+              }`}>
+                {activeFuelVoucher.status === 'emis' ? 'En Attente Naftal' : 'Ravitaillement Effectué'}
+              </span>
+              <span className="font-mono text-xs font-bold text-amber-400">
+                {activeFuelVoucher.voucherNumber}
+              </span>
+            </div>
+          </div>
+
+          <div className="bg-slate-950/80 rounded-2xl p-3.5 border border-amber-500/20 space-y-2.5">
+            <div className="flex items-center justify-between text-xs">
+              <div className="font-bold text-white flex items-center gap-1.5">
+                <MapPin className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span>{activeFuelVoucher.stationName}</span>
+                <span className="text-slate-500">({activeFuelVoucher.stationCity})</span>
+              </div>
+              <span className="font-mono text-[11px] font-bold text-amber-300 bg-amber-950/50 px-2 py-0.5 rounded border border-amber-500/30">
+                {activeFuelVoucher.quantityRequestedLiters} L max
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 text-[11px] pt-1.5 border-t border-slate-800/80 text-slate-300">
+              <div>
+                <span className="text-slate-500 block text-[10px]">Dotation Autorisée</span>
+                <span className="font-bold font-mono text-amber-400">~{activeFuelVoucher.estimatedAmountDZD.toLocaleString('fr-DZ')} DA</span>
+                <span className="text-[9px] text-slate-400 block capitalize">
+                  {activeFuelVoucher.refuelType === 'plein_complet' ? 'Plein complet' : activeFuelVoucher.refuelType === 'dotation_mission' ? 'Dotation Mission' : 'Appoint partiel'}
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-500 block text-[10px]">Paiement Conventionné</span>
+                <span className="font-semibold text-slate-200 truncate block">
+                  {activeFuelVoucher.prepaidCardNumber ? `Carte Naftal: ${activeFuelVoucher.prepaidCardNumber}` : 'Prise en charge régie'}
+                </span>
+                <span className="text-[9px] text-slate-400 block">Délivré par {activeFuelVoucher.issuedBy}</span>
+              </div>
+            </div>
+
+            <div className="pt-2 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setPreviewVoucher(activeFuelVoucher);
+                  setActiveModal('fuel_voucher');
+                }}
+                className="flex-1 py-2 px-3 rounded-xl bg-amber-600 hover:bg-amber-500 text-slate-950 text-xs font-bold shadow-md shadow-amber-950/50 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <FileCheck className="w-3.5 h-3.5" />
+                Afficher le Bon de Ravitaillement Officiel
+              </button>
+              {activeFuelVoucher.status === 'emis' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedVoucherNumber(activeFuelVoucher.voucherNumber);
+                    if (activeFuelVoucher.stationName) setFuelStation(activeFuelVoucher.stationName);
+                    if (activeFuelVoucher.refuelType) setRefuelType(activeFuelVoucher.refuelType);
+                    if (activeFuelVoucher.quantityRequestedLiters) setFuelLiters(String(activeFuelVoucher.quantityRequestedLiters));
+                    if (activeFuelVoucher.estimatedAmountDZD) setFuelAmount(String(activeFuelVoucher.estimatedAmountDZD));
+                    setActiveModal('fuel');
+                  }}
+                  className="py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/30 text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer shrink-0"
+                  title="Saisir le reçu station directement"
+                >
+                  <Receipt className="w-3.5 h-3.5" />
+                  Saisir Reçu
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* 3 Large Touch Buttons Designed for Algerian Drivers */}
       <div className="p-4 space-y-3.5 flex-1">
         <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400 px-1">
           Actions Rapides Conducteur
         </h2>
 
-        {/* 1. Plein Carburant Naftal */}
+        {/* 1. Ravitaillement Carburant Naftal */}
         <button
           onClick={() => setActiveModal('fuel')}
-          className="w-full bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-500 hover:to-emerald-600 active:scale-[0.99] text-white p-4 rounded-2xl shadow-lg shadow-emerald-950/50 border border-emerald-400/30 flex items-center justify-between group transition-all"
+          className="w-full bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-500 hover:to-emerald-600 active:scale-[0.99] text-white p-4 rounded-2xl shadow-lg shadow-emerald-950/50 border border-emerald-400/30 flex items-center justify-between group transition-all cursor-pointer"
         >
           <div className="flex items-center gap-3.5">
             <div className="w-12 h-12 rounded-xl bg-white/10 flex items-center justify-center text-white shrink-0 shadow-inner">
               <Fuel className="w-6 h-6" />
             </div>
             <div className="text-left">
-              <div className="text-base font-extrabold tracking-tight">Plein Carburant (Naftal)</div>
+              <div className="text-base font-extrabold tracking-tight">Ravitaillement Carburant (Naftal)</div>
               <div className="text-xs text-emerald-100 flex items-center gap-1.5 mt-0.5">
-                <Camera className="w-3.5 h-3.5" /> Photo ticket / Saisie Dinars (DA)
+                <Camera className="w-3.5 h-3.5" /> Photo ticket / Odomètre & Calcul Consommation (DA)
               </div>
             </div>
           </div>
@@ -926,24 +1109,42 @@ export const DriverPwaApp: React.FC<DriverPwaAppProps> = ({
         </div>
       </div>
 
-      {/* ================= MODAL 1 : PLEIN CARBURANT ================= */}
+      {/* ================= MODAL 1 : RAVITAILLEMENT CARBURANT ================= */}
       {activeModal === 'fuel' && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-t-3xl sm:rounded-3xl w-full max-w-md p-5 max-h-[90vh] overflow-y-auto">
+          <div className="bg-slate-900 border border-slate-800 rounded-t-3xl sm:rounded-3xl w-full max-w-md p-5 max-h-[92vh] overflow-y-auto shadow-2xl">
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
                   <Fuel className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="font-bold text-white text-base">Enregistrer un Plein Naftal</h3>
-                  <p className="text-[11px] text-slate-400">Reconnaissance de ticket par IA ou saisie rapide</p>
+                  <h3 className="font-bold text-white text-base">Ravitaillement Carburant (Naftal)</h3>
+                  <p className="text-[11px] text-slate-400">Reçu station, kilométrage odomètre & contrôle consommation</p>
                 </div>
               </div>
-              <button onClick={() => setActiveModal(null)} className="p-1 rounded-lg text-slate-400 hover:text-white">
+              <button onClick={() => setActiveModal(null)} className="p-1 rounded-lg text-slate-400 hover:text-white cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            {/* Notification de Bon de Ravitaillement Actif */}
+            {activeFuelVoucher && (
+              <div className="mb-4 p-3 bg-amber-950/40 border border-amber-500/40 rounded-2xl flex items-center justify-between text-xs text-amber-200">
+                <div className="flex items-center gap-2">
+                  <Flame className="w-4 h-4 text-amber-400 shrink-0" />
+                  <div>
+                    <div className="font-bold text-white">Bon de Ravitaillement : {activeFuelVoucher.voucherNumber}</div>
+                    <div className="text-[10px] text-amber-300/80">
+                      Dotation autorisée : {activeFuelVoucher.quantityRequestedLiters} L (~{activeFuelVoucher.estimatedAmountDZD.toLocaleString('fr-DZ')} DA)
+                    </div>
+                  </div>
+                </div>
+                <span className="px-2 py-0.5 rounded text-[9px] font-bold bg-amber-500/30 text-amber-200 shrink-0">
+                  Lié ✓
+                </span>
+              </div>
+            )}
 
             {/* Photo / Camera Input */}
             <div className="mb-4">
@@ -958,7 +1159,7 @@ export const DriverPwaApp: React.FC<DriverPwaAppProps> = ({
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="w-full border-2 border-dashed border-emerald-500/40 hover:border-emerald-500 bg-emerald-950/20 rounded-2xl p-4 flex flex-col items-center justify-center gap-2 text-center transition-colors"
+                className="w-full border-2 border-dashed border-emerald-500/40 hover:border-emerald-500 bg-emerald-950/20 rounded-2xl p-3.5 flex flex-col items-center justify-center gap-2 text-center transition-colors cursor-pointer"
               >
                 {ticketImage ? (
                   <div className="space-y-2">
@@ -969,18 +1170,18 @@ export const DriverPwaApp: React.FC<DriverPwaAppProps> = ({
                   </div>
                 ) : (
                   <>
-                    <div className="w-10 h-10 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
-                      <Camera className="w-5 h-5" />
+                    <div className="w-9 h-9 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
+                      <Camera className="w-4 h-4" />
                     </div>
                     <div className="text-xs font-bold text-white">Prendre en photo le ticket Naftal</div>
-                    <div className="text-[10px] text-slate-400">L'IA Gemini extrait automatiquement le montant et le litrage</div>
+                    <div className="text-[10px] text-slate-400">L'IA extrait le montant, litrage et kilométrage</div>
                   </>
                 )}
               </button>
 
               {isOcrProcessing && (
                 <div className="mt-2 p-2 rounded-lg bg-slate-800 text-xs text-sky-400 flex items-center justify-center gap-2">
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin" /> Analyse du ticket par l'IA en cours...
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" /> Analyse souveraine du ticket en cours...
                 </div>
               )}
 
@@ -993,6 +1194,105 @@ export const DriverPwaApp: React.FC<DriverPwaAppProps> = ({
             </div>
 
             <form onSubmit={handleSubmitFuel} className="space-y-3.5">
+              {/* Type de Ravitaillement (Plein complet, Appoint partiel, Dotation mission) */}
+              <div>
+                <label className="text-xs text-slate-400 font-semibold block mb-1">Type de Ravitaillement</label>
+                <div className="grid grid-cols-3 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setRefuelType('plein_complet')}
+                    className={`py-2 px-1 text-center rounded-xl border text-[11px] font-bold transition-all cursor-pointer ${
+                      refuelType === 'plein_complet' 
+                        ? 'bg-emerald-600 text-white border-emerald-400 shadow' 
+                        : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-750'
+                    }`}
+                  >
+                    Plein Complet
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRefuelType('partiel_appoint')}
+                    className={`py-2 px-1 text-center rounded-xl border text-[11px] font-bold transition-all cursor-pointer ${
+                      refuelType === 'partiel_appoint' 
+                        ? 'bg-emerald-600 text-white border-emerald-400 shadow' 
+                        : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-750'
+                    }`}
+                  >
+                    Appoint Partiel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRefuelType('dotation_mission')}
+                    className={`py-2 px-1 text-center rounded-xl border text-[11px] font-bold transition-all cursor-pointer ${
+                      refuelType === 'dotation_mission' 
+                        ? 'bg-emerald-600 text-white border-emerald-400 shadow' 
+                        : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-750'
+                    }`}
+                  >
+                    Dotation Mission
+                  </button>
+                </div>
+              </div>
+
+              {/* Kilométrage Odomètre Obligatoire & Calcul de Surconsommation */}
+              <div className="bg-[#121929] border border-[#222f47] p-3 rounded-2xl space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs text-emerald-400 font-bold flex items-center gap-1.5">
+                    <Gauge className="w-3.5 h-3.5" />
+                    Kilométrage Compteur (Odomètre) *
+                  </label>
+                  <span className="text-[10px] text-slate-400 font-mono">
+                    Précédent : {previousVehicleOdo.toLocaleString('fr-DZ')} km
+                  </span>
+                </div>
+                
+                <input 
+                  type="number" 
+                  value={fuelOdometer} 
+                  onChange={(e) => setFuelOdometer(e.target.value)} 
+                  required 
+                  className="w-full bg-[#0c121e] border border-emerald-500/50 rounded-xl px-3 py-2 text-base text-white font-mono font-bold focus:border-emerald-400 focus:outline-none"
+                  placeholder="Ex: 124850"
+                />
+
+                {/* Live Indicator: Consommation & Alerte Surconsommation */}
+                {calculatedConsumptionL100 !== null && fuelDeltaKm > 0 ? (
+                  <div className={`p-2.5 rounded-xl border text-xs flex items-start gap-2 ${
+                    isOverconsumptionDetected 
+                      ? 'bg-rose-950/60 border-rose-500/60 text-rose-200' 
+                      : 'bg-emerald-950/60 border-emerald-500/60 text-emerald-200'
+                  }`}>
+                    {isOverconsumptionDetected ? (
+                      <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5 animate-pulse" />
+                    ) : (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                    )}
+                    <div className="flex-1 space-y-0.5">
+                      <div className="font-bold flex items-center justify-between">
+                        <span>{isOverconsumptionDetected ? 'Alerte Surconsommation Détectée' : 'Consommation Nominale Conforme'}</span>
+                        <span className="font-mono text-sm">{calculatedConsumptionL100} L/100 km</span>
+                      </div>
+                      <div className="text-[10px] opacity-90">
+                        {isOverconsumptionDetected ? (
+                          <>
+                            +{Math.round(((calculatedConsumptionL100 - nominalConsumption) / nominalConsumption) * 100)}% au-dessus de la moyenne nominale ({nominalConsumption} L/100km). Parcours : {fuelDeltaKm} km pour {parsedFuelLiters} L. Alerte transmise au Gestionnaire.
+                          </>
+                        ) : (
+                          <>
+                            Parcours : {fuelDeltaKm} km pour {parsedFuelLiters} L servis. Dans les normes constructeur ({nominalConsumption} L/100km).
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="text-[10px] text-slate-400 flex items-center gap-1">
+                    <Info className="w-3 h-3 text-slate-400 shrink-0" />
+                    <span>Saisissez un kilométrage supérieur à {previousVehicleOdo.toLocaleString('fr-DZ')} km pour calculer la consommation.</span>
+                  </div>
+                )}
+              </div>
+
               {/* Type de Carburant */}
               <div>
                 <label className="text-xs text-slate-400 font-semibold block mb-1">Carburant</label>
@@ -1000,21 +1300,21 @@ export const DriverPwaApp: React.FC<DriverPwaAppProps> = ({
                   <button
                     type="button"
                     onClick={() => setFuelType('gasoil')}
-                    className={`p-2.5 rounded-xl border text-xs font-bold transition-all ${fuelType === 'gasoil' ? 'bg-emerald-600 text-white border-emerald-400' : 'bg-slate-800 text-slate-300 border-slate-700'}`}
+                    className={`p-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${fuelType === 'gasoil' ? 'bg-emerald-600 text-white border-emerald-400' : 'bg-slate-800 text-slate-300 border-slate-700'}`}
                   >
                     Gasoil (29.01 DA/L)
                   </button>
                   <button
                     type="button"
                     onClick={() => setFuelType('sans_plomb')}
-                    className={`p-2.5 rounded-xl border text-xs font-bold transition-all ${fuelType === 'sans_plomb' ? 'bg-emerald-600 text-white border-emerald-400' : 'bg-slate-800 text-slate-300 border-slate-700'}`}
+                    className={`p-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${fuelType === 'sans_plomb' ? 'bg-emerald-600 text-white border-emerald-400' : 'bg-slate-800 text-slate-300 border-slate-700'}`}
                   >
                     Sans-Plomb (45.62 DA/L)
                   </button>
                 </div>
               </div>
 
-              {/* Montant Dinars */}
+              {/* Montant Dinars & Litres */}
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="text-xs text-slate-400 font-semibold block mb-1">Montant Total (DA)</label>
@@ -1042,7 +1342,7 @@ export const DriverPwaApp: React.FC<DriverPwaAppProps> = ({
 
               {/* Station Naftal */}
               <div>
-                <label className="text-xs text-slate-400 font-semibold block mb-1">Station-Service</label>
+                <label className="text-xs text-slate-400 font-semibold block mb-1">Station-Service Naftal</label>
                 <input 
                   type="text" 
                   value={fuelStation} 
@@ -1096,7 +1396,7 @@ export const DriverPwaApp: React.FC<DriverPwaAppProps> = ({
                       className="px-2.5 py-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer border border-sky-500/30"
                     >
                       <Navigation className={`w-3.5 h-3.5 ${isLocating ? 'animate-spin' : ''}`} />
-                      {isLocating ? 'Recherche GPS...' : 'Géolocaliser le plein'}
+                      {isLocating ? 'Recherche GPS...' : 'Géolocaliser'}
                     </button>
                   </div>
                 )}
@@ -1105,14 +1405,14 @@ export const DriverPwaApp: React.FC<DriverPwaAppProps> = ({
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="w-full mt-2 bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50 text-slate-950 font-bold py-3 rounded-xl text-sm transition-all shadow-lg flex items-center justify-center gap-2"
+                className="w-full mt-2 bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50 text-slate-950 font-bold py-3 rounded-xl text-sm transition-all shadow-lg flex items-center justify-center gap-2 cursor-pointer"
               >
                 {isSubmitting ? (
                   <RefreshCw className="w-4 h-4 animate-spin" />
                 ) : (
                   <CheckCircle2 className="w-4 h-4" />
                 )}
-                Confirmer & Enregistrer le Plein
+                Confirmer & Enregistrer le Ravitaillement
               </button>
             </form>
           </div>
@@ -1254,31 +1554,58 @@ export const DriverPwaApp: React.FC<DriverPwaAppProps> = ({
                 />
               </div>
 
-              {/* Photo Sinistre */}
-              <div>
+              {/* Photo Sinistre Multiples */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs text-red-300 font-semibold flex items-center gap-1.5">
+                    <Camera className="w-3.5 h-3.5 text-red-400" />
+                    Photos des Dégâts & Constat ({accidentPhotos.length})
+                  </label>
+                  <span className="text-[10px] text-slate-400">Multi-photos recommandé</span>
+                </div>
+
                 <input 
                   type="file" 
                   ref={accidentPhotoRef} 
                   accept="image/*" 
-                  capture="environment" 
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) {
-                      const r = new FileReader();
-                      r.onload = (ev) => setAccidentPhoto(ev.target?.result as string);
-                      r.readAsDataURL(file);
-                    }
-                  }} 
+                  multiple
+                  onChange={handleAccidentPhotos} 
                   className="hidden" 
                 />
+
+                {/* Galerie de miniatures avec suppression individuelle */}
+                {accidentPhotos.length > 0 && (
+                  <div className="grid grid-cols-3 gap-2 p-2.5 bg-slate-950 rounded-2xl border border-red-500/30 max-h-48 overflow-y-auto">
+                    {accidentPhotos.map((photo, index) => (
+                      <div key={index} className="relative group rounded-xl overflow-hidden border border-slate-700 bg-slate-900 aspect-square">
+                        <img src={photo} alt={`Dégât ${index + 1}`} className="w-full h-full object-cover" />
+                        <span className="absolute bottom-1 left-1 bg-black/75 text-[9px] text-white px-1.5 py-0.2 rounded font-mono font-bold">
+                          #{index + 1}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => removeAccidentPhoto(index)}
+                          className="absolute top-1 right-1 p-1 bg-rose-600/90 hover:bg-rose-700 text-white rounded-lg shadow transition-colors cursor-pointer"
+                          title="Supprimer cette photo"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
                 <button
                   type="button"
                   onClick={() => accidentPhotoRef.current?.click()}
-                  className="w-full border border-dashed border-red-500/40 rounded-xl p-3 text-center text-xs text-red-300 flex items-center justify-center gap-2 hover:bg-red-950/20"
+                  className="w-full border border-dashed border-red-500/40 rounded-xl p-3 text-center text-xs text-red-300 flex items-center justify-center gap-2 hover:bg-red-950/20 cursor-pointer transition-colors"
                 >
-                  <Camera className="w-4 h-4 text-red-400" />
-                  {accidentPhoto ? 'Photo des dégâts chargée ✓' : 'Prendre une photo des dégâts carrosserie'}
+                  <Plus className="w-4 h-4 text-red-400" />
+                  <span>{accidentPhotos.length > 0 ? 'Ajouter d\'autres photos (Angle opposé, Constat, Tiers...)' : 'Ajouter des photos des dégâts (Multi-photos)'}</span>
                 </button>
+                <p className="text-[10px] text-slate-400 italic">
+                  💡 Prenez plusieurs clichés : vue d'ensemble du véhicule, plan rapproché des impacts, plaque du tiers et constat amiable signé.
+                </p>
               </div>
 
               {/* Géolocalisation GPS du Sinistre */}
@@ -1333,12 +1660,158 @@ export const DriverPwaApp: React.FC<DriverPwaAppProps> = ({
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="w-full bg-red-600 hover:bg-red-700 text-white font-bold py-3 rounded-xl text-sm transition-all shadow-lg flex items-center justify-center gap-2"
+                className="w-full bg-red-600 hover:bg-red-700 text-white font-bold py-3 rounded-xl text-sm transition-all shadow-lg flex items-center justify-center gap-2 cursor-pointer"
               >
                 {isSubmitting ? <RefreshCw className="w-4 h-4 animate-spin" /> : <AlertTriangle className="w-4 h-4" />}
                 Transmettre l'Alerte Sinistre
               </button>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ================= MODAL : BON DE RAVITAILLEMENT OFFICIEL NUMÉRIQUE ================= */}
+      {activeModal === 'fuel_voucher' && previewVoucher && (
+        <div className="fixed inset-0 z-50 bg-black/95 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-slate-900 border border-amber-500/40 rounded-3xl w-full max-w-md max-h-[94vh] flex flex-col overflow-hidden shadow-2xl">
+            {/* Modal Header */}
+            <div className="p-4 bg-slate-950 border-b border-slate-800 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Flame className="w-4 h-4 text-amber-400" />
+                <span className="font-bold text-xs text-white uppercase tracking-wider">Bon de Ravitaillement Numérique</span>
+              </div>
+              <button 
+                onClick={() => setActiveModal(null)}
+                className="p-1 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Official Mobile Document Container */}
+            <div className="p-5 overflow-y-auto flex-1 bg-white text-black font-sans space-y-4">
+              {/* Header République Algérienne */}
+              <div className="text-center border-b-2 border-black pb-2.5">
+                <p className="text-[11px] font-black uppercase tracking-wider text-black">
+                  RÉPUBLIQUE ALGÉRIENNE DÉMOCRATIQUE ET POPULAIRE
+                </p>
+                <p className="text-[9px] font-bold text-slate-700 uppercase mt-0.5">
+                  DIRECTION DES MOYENS GÉNÉRAUX & GESTION DE LA FLOTTE
+                </p>
+                <div className="mt-2 inline-block bg-amber-50 border border-amber-500 px-3 py-1 rounded shadow-xs">
+                  <span className="text-xs font-mono font-black text-slate-900">
+                    BON DE RAVITAILLEMENT N° : {previewVoucher.voucherNumber}
+                  </span>
+                </div>
+              </div>
+
+              {/* Véhicule & Chauffeur */}
+              <div className="grid grid-cols-2 gap-2 text-[11px] bg-slate-50 p-2.5 rounded-lg border border-slate-300">
+                <div>
+                  <span className="text-slate-500 block text-[9px] uppercase font-bold">Véhicule Assigné</span>
+                  <span className="font-mono font-black text-slate-900 block">{previewVoucher.vehiclePlate}</span>
+                  <span className="text-[10px] text-slate-600 block">{previewVoucher.vehicleModel}</span>
+                  <span className="text-[9px] text-emerald-700 font-bold block uppercase mt-0.5">Énergie : {previewVoucher.fuelType}</span>
+                </div>
+                <div>
+                  <span className="text-slate-500 block text-[9px] uppercase font-bold">Chauffeur Bénéficiaire</span>
+                  <span className="font-bold text-slate-900 block">{previewVoucher.driverName}</span>
+                  <span className="text-[10px] text-slate-600 block font-mono">{previewVoucher.driverPhone || activeDriver?.phone}</span>
+                  <span className="text-[9px] text-slate-500 block">Wilaya {activeDriver?.wilaya || '16'}</span>
+                </div>
+              </div>
+
+              {/* Station Conventionnée & Type de Dotation */}
+              <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-300 text-[11px] space-y-1.5">
+                <span className="text-slate-500 block text-[9px] uppercase font-bold">Station Naftal Assignée & Dotation</span>
+                <div className="font-bold text-slate-900 flex items-center justify-between">
+                  <span>{previewVoucher.stationName}</span>
+                  <span className="text-slate-600 font-normal">({previewVoucher.stationCity})</span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 pt-1 border-t border-slate-200 text-[10px]">
+                  <div>
+                    <span className="text-slate-500 block">Type de dotation :</span>
+                    <strong className="text-slate-900 capitalize">
+                      {previewVoucher.refuelType === 'plein_complet' ? 'Plein complet' : previewVoucher.refuelType === 'dotation_mission' ? 'Dotation Mission' : 'Appoint Partiel'}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 block">Volume alloué :</span>
+                    <strong className="text-amber-800 font-mono text-xs">{previewVoucher.quantityRequestedLiters} Litres</strong>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 pt-1 border-t border-slate-200 text-[10px]">
+                  <div>
+                    <span className="text-slate-500 block">Plafond financier estimé :</span>
+                    <strong className="text-slate-900 font-mono">~{previewVoucher.estimatedAmountDZD.toLocaleString('fr-DZ')} DA</strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 block">Moyen de règlement :</span>
+                    <strong className="text-indigo-800 font-mono">
+                      {previewVoucher.prepaidCardNumber ? `Carte Naftal ${previewVoucher.prepaidCardNumber}` : 'Prise en charge régie'}
+                    </strong>
+                  </div>
+                </div>
+              </div>
+
+              {/* Émission & Validité */}
+              <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-300 text-[11px] space-y-1">
+                <span className="text-slate-500 block text-[9px] uppercase font-bold">Délivrance & Autorisation</span>
+                <p className="text-[10px] text-slate-700">
+                  Émis par le Gestionnaire : <strong>{previewVoucher.issuedBy}</strong> le {previewVoucher.date || previewVoucher.issuedAt?.slice(0, 10)}
+                </p>
+                {previewVoucher.notes && (
+                  <p className="text-[10px] text-slate-500 italic mt-0.5">Instruction : « {previewVoucher.notes} »</p>
+                )}
+              </div>
+
+              {/* Cachet & Visa Direction */}
+              <div className="border-t-2 border-black pt-3 flex items-center justify-between text-[10px]">
+                <div>
+                  <div className="w-14 h-14 border border-black flex flex-col items-center justify-center font-mono text-[7px] text-center p-1 bg-slate-50">
+                    <QrCode className="w-5 h-5 text-black mb-0.5" />
+                    <span>SOCC-ANPDP</span>
+                    <span>LOI 18-07</span>
+                  </div>
+                  <span className="text-[8px] text-slate-500 font-mono">Authentifié Algérie</span>
+                </div>
+
+                <div className="text-center">
+                  <div className="border-2 border-emerald-700 text-emerald-800 font-black text-[9px] uppercase px-3 py-1.5 rounded-lg transform -rotate-2 bg-emerald-50 shadow-xs">
+                    ★ BON VALIDE POUR SERVICE AUTOMOBILE ★
+                  </div>
+                  <span className="text-[9px] text-slate-600 italic block mt-1">Visa Gestionnaire de Parc</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Modal Bottom Actions */}
+            <div className="p-3.5 bg-slate-950 border-t border-slate-800 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedVoucherNumber(previewVoucher.voucherNumber);
+                  if (previewVoucher.stationName) setFuelStation(previewVoucher.stationName);
+                  if (previewVoucher.refuelType) setRefuelType(previewVoucher.refuelType);
+                  if (previewVoucher.quantityRequestedLiters) setFuelLiters(String(previewVoucher.quantityRequestedLiters));
+                  if (previewVoucher.estimatedAmountDZD) setFuelAmount(String(previewVoucher.estimatedAmountDZD));
+                  setActiveModal('fuel');
+                }}
+                className="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-md shadow-emerald-950/50 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Fuel className="w-3.5 h-3.5" />
+                Saisir le Reçu de ce Ravitaillement
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveModal(null)}
+                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold cursor-pointer"
+              >
+                Fermer
+              </button>
+            </div>
           </div>
         </div>
       )}

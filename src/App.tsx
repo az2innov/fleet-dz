@@ -23,7 +23,8 @@ import {
   MissionOrder,
   VehicleIntervention,
   UserSession,
-  Tenant 
+  Tenant,
+  FuelVoucher 
 } from './types.js';
 
 export default function App() {
@@ -66,6 +67,7 @@ export default function App() {
   const [missions, setMissions] = useState<MissionOrder[]>([]);
   const [interventions, setInterventions] = useState<VehicleIntervention[]>([]);
   const [fuelLogs, setFuelLogs] = useState<FuelLog[]>([]);
+  const [fuelVouchers, setFuelVouchers] = useState<FuelVoucher[]>([]);
   const [maintenanceRecords, setMaintenanceRecords] = useState<MaintenanceRecord[]>([]);
   const [accidentClaims, setAccidentClaims] = useState<AccidentClaim[]>([]);
   const [alerts, setAlerts] = useState<FleetAlert[]>([]);
@@ -159,7 +161,7 @@ export default function App() {
     const reqHeaders = { 'x-tenant-id': tId };
 
     try {
-      const [vRes, dRes, mRes, misRes, itvRes, fRes, aRes, altRes, actRes] = await Promise.all([
+      const [vRes, dRes, mRes, misRes, itvRes, fRes, aRes, altRes, actRes, vchRes] = await Promise.all([
         fetch('/api/fleet/vehicles', { headers: reqHeaders }),
         fetch('/api/fleet/drivers', { headers: reqHeaders }),
         fetch('/api/fleet/maintenance', { headers: reqHeaders }),
@@ -169,6 +171,7 @@ export default function App() {
         fetch('/api/fleet/accidents', { headers: reqHeaders }),
         fetch('/api/fleet/alerts', { headers: reqHeaders }),
         fetch('/api/fleet/activity-logs', { headers: reqHeaders }),
+        fetch('/api/fleet/fuel/vouchers', { headers: reqHeaders }),
       ]);
 
       if (vRes.ok) setVehicles(await vRes.json());
@@ -180,6 +183,7 @@ export default function App() {
       if (aRes.ok) setAccidentClaims(await aRes.json());
       if (altRes.ok) setAlerts(await altRes.json());
       if (actRes.ok) setActivityLogs(await actRes.json());
+      if (vchRes && vchRes.ok) setFuelVouchers(await vchRes.json());
     } catch (err) {
       console.error('Failed to fetch fleet data:', err);
     } finally {
@@ -362,6 +366,7 @@ export default function App() {
           drivers={drivers}
           fuelLogs={fuelLogs}
           missions={missions}
+          fuelVouchers={fuelVouchers}
           onRefreshData={fetchFleetData}
           onClosePwa={isDedicatedPwa ? undefined : () => setActiveTab('dashboard')}
         />

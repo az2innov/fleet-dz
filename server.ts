@@ -1290,7 +1290,24 @@ async function startServer() {
   // PWA: Direct fuel submission (with sovereign local OCR engine)
   app.post('/api/pwa/fuel', async (req: Request, res: Response) => {
     try {
-      const { driverPhone, vehiclePlate, amountDZD, liters, stationName, imageBase64, imageMimeType, gpsCoordinates } = req.body;
+      const { 
+        driverPhone, 
+        vehiclePlate, 
+        amountDZD, 
+        liters, 
+        stationName, 
+        imageBase64, 
+        imageMimeType, 
+        gpsCoordinates,
+        odometerKm,
+        previousOdometerKm,
+        distanceDrivenKm,
+        calculatedConsumption,
+        isOverconsumption,
+        refuelType,
+        voucherNumber,
+        fuelType: requestedFuelType
+      } = req.body;
       const driver = fleetDb.getDriverByPhone(driverPhone || '');
       const vehicle = vehiclePlate ? fleetDb.getVehicleByPlate(vehiclePlate) : (driver ? fleetDb.getVehicleByPlate(driver.assignedVehiclePlate) : undefined);
 
@@ -1318,6 +1335,7 @@ async function startServer() {
       const finalDriver = driver?.name || 'Conducteur PWA';
       const parsedAmount = Number(amountDZD) || 4500;
       const parsedLiters = Number(liters) || Math.round(parsedAmount / 29.01);
+      const parsedOdometer = odometerKm ? Number(odometerKm) : undefined;
 
       const newLog = fleetDb.addFuelLog({
         vehicleId: vehicle?.id || 'v-1',
@@ -1327,14 +1345,42 @@ async function startServer() {
         date: new Date().toISOString(),
         liters: parsedLiters,
         amountDZD: parsedAmount,
-        pricePerLiterDZD: vehicle?.fuelType === 'diesel' ? 29.01 : 45.62,
+        pricePerLiterDZD: (requestedFuelType === 'sans_plomb' || vehicle?.fuelType === 'essence') ? 45.62 : 29.01,
         stationName: stationName || 'Station Naftal',
         city: driver?.wilaya || 'Alger',
         receiptPhotoUrl: imageBase64 ? `data:${imageMimeType || 'image/jpeg'};base64,${imageBase64}` : undefined,
         status: 'verified',
         source: imageBase64 ? 'pwa_scan' : 'pwa_manual',
         gpsCoordinates: gpsCoordinates || undefined,
-      });
+        odometerKm: parsedOdometer,
+        previousOdometerKm: previousOdometerKm ? Number(previousOdometerKm) : undefined,
+        distanceDrivenKm: distanceDrivenKm ? Number(distanceDrivenKm) : undefined,
+        calculatedConsumption: calculatedConsumption ? Number(calculatedConsumption) : undefined,
+        isOverconsumption: Boolean(isOverconsumption),
+        refuelType: refuelType || 'plein_complet',
+        voucherNumber: voucherNumber || undefined,
+      }, extractTenant(req));
+
+      // Si un odomètre est saisi et supérieur au kilométrage du véhicule, mettre à jour le véhicule
+      if (parsedOdometer && vehicle && parsedOdometer > vehicle.mileage) {
+        fleetDb.updateVehicleMileage(finalPlate, parsedOdometer);
+      }
+
+      // Si un bon de ravitaillement était émis pour ce véhicule, le rapprocher
+      const allVouchers = fleetDb.getFuelVouchers(extractTenant(req));
+      const targetVoucher = voucherNumber 
+        ? allVouchers.find(v => v.voucherNumber === voucherNumber)
+        : allVouchers.find(v => (v.vehiclePlate === finalPlate || v.driverId === driver?.id) && v.status === 'emis');
+
+      if (targetVoucher && targetVoucher.id) {
+        fleetDb.completeFuelVoucher(targetVoucher.id, {
+          actualQuantityLiters: parsedLiters,
+          actualAmountDZD: parsedAmount,
+          stationReceiptNumber: `REC-${Date.now().toString().slice(-6)}`,
+          odometerKm: parsedOdometer,
+          receiptPhotoUrl: imageBase64 ? `data:${imageMimeType || 'image/jpeg'};base64,${imageBase64}` : undefined,
+        });
+      }
 
       fleetDb.addActivityLog({
         driverPhone: driver?.phone || driverPhone,
@@ -1342,11 +1388,11 @@ async function startServer() {
         vehiclePlate: finalPlate,
         channel: 'pwa_online',
         type: 'fuel',
-        title: 'Saisie Plein Carburant Naftal',
-        details: `Plein de ${parsedAmount.toLocaleString('fr-DZ')} DA (${parsedLiters} L) à ${stationName || 'Naftal'}.`,
+        title: isOverconsumption ? '⚠️ Alerte Surconsommation Ravitaillement' : 'Saisie Ravitaillement Carburant Naftal',
+        details: `Ravitaillement de ${parsedAmount.toLocaleString('fr-DZ')} DA (${parsedLiters} L) à ${stationName || 'Naftal'}.${parsedOdometer ? ` Compteur certifié : ${parsedOdometer.toLocaleString('fr-DZ')} km.` : ''}${calculatedConsumption ? ` Consommation calculée : ${calculatedConsumption} L/100km.` : ''}`,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         gpsCoordinates: gpsCoordinates || undefined,
-        status: 'validated',
+        status: isOverconsumption ? 'alert' : 'validated',
       });
 
       res.json({ success: true, log: newLog });
