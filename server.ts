@@ -174,6 +174,28 @@ async function startServer() {
         email,
         brandColor,
         plan,
+
+        // 1. Gestionnaire du Parc
+        fleetManagerName,
+        fleetManagerLandline,
+        fleetManagerMobile,
+        fleetManagerEmail,
+
+        // 2. Assurance Flotte
+        insuranceName,
+        insuranceAddress,
+        insurancePhone,
+        insuranceContactName,
+        insurancePolicyNumber,
+        insuranceDeclarationMethod,
+
+        // 3. Service Maintenance
+        maintenanceType,
+        maintenanceAddress,
+        maintenanceLeadName,
+        maintenanceLandline,
+        maintenanceMobile,
+        maintenanceEmail,
       } = req.body;
 
       if (!name || !slug) {
@@ -208,6 +230,28 @@ async function startServer() {
         plan: plan || 'enterprise',
         status: 'active',
         createdAt: new Date().toISOString(),
+
+        // 1. Gestionnaire du Parc
+        fleetManagerName: fleetManagerName ? fleetManagerName.trim() : undefined,
+        fleetManagerLandline: fleetManagerLandline ? fleetManagerLandline.trim() : undefined,
+        fleetManagerMobile: fleetManagerMobile ? fleetManagerMobile.trim() : undefined,
+        fleetManagerEmail: fleetManagerEmail ? fleetManagerEmail.trim() : undefined,
+
+        // 2. Assurance Flotte
+        insuranceName: insuranceName ? insuranceName.trim() : undefined,
+        insuranceAddress: insuranceAddress ? insuranceAddress.trim() : undefined,
+        insurancePhone: insurancePhone ? insurancePhone.trim() : undefined,
+        insuranceContactName: insuranceContactName ? insuranceContactName.trim() : undefined,
+        insurancePolicyNumber: insurancePolicyNumber ? insurancePolicyNumber.trim() : undefined,
+        insuranceDeclarationMethod: insuranceDeclarationMethod || 'distance',
+
+        // 3. Service Maintenance
+        maintenanceType: maintenanceType || 'interne',
+        maintenanceAddress: maintenanceAddress ? maintenanceAddress.trim() : undefined,
+        maintenanceLeadName: maintenanceLeadName ? maintenanceLeadName.trim() : undefined,
+        maintenanceLandline: maintenanceLandline ? maintenanceLandline.trim() : undefined,
+        maintenanceMobile: maintenanceMobile ? maintenanceMobile.trim() : undefined,
+        maintenanceEmail: maintenanceEmail ? maintenanceEmail.trim() : undefined,
       });
 
       fleetDb.addActivityLog({

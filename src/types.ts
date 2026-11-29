@@ -6,6 +6,9 @@ export type UserRole =
   | 'controller' 
   | 'driver';
 
+export type InsuranceDeclarationMethod = 'distance' | 'presence' | 'mixte';
+export type MaintenanceServiceType = 'interne' | 'externe' | 'mixte';
+
 export interface Tenant {
   id: string; // ex: 'tenant-sonatrach', 'tenant-cevital', 'tenant-cosider'
   tenantCode: string; // Code identifiant unique communiqué aux utilisateurs (ex: 'SONATRACH-001')
@@ -16,7 +19,7 @@ export interface Tenant {
   nif: string; // Numéro d'Identification Fiscale
   nis: string; // Numéro d'Identification Statistique
   rc: string; // Registre de Commerce
-  address: string; // Siège social ou base opérationnelle
+  address: string; // Siège social ou base opérationnelle de la société
   phone: string; // Contact standard
   email: string; // Email officiel
   logoUrl?: string; // Logo entreprise ou icône
@@ -24,6 +27,28 @@ export interface Tenant {
   plan: 'enterprise' | 'sovereign_on_premise' | 'standard';
   status: 'active' | 'suspended';
   createdAt: string;
+
+  // 1. Informations Gestionnaire du Parc
+  fleetManagerName?: string; // Nom et prénom du gestionnaire du parc
+  fleetManagerLandline?: string; // Numéro de téléphone fixe
+  fleetManagerMobile?: string; // Numéro de téléphone mobile
+  fleetManagerEmail?: string; // Email personnel/professionnel du gestionnaire
+
+  // 2. Références Assurance Flotte & Incidents
+  insuranceName?: string; // Nom de l'assurance (CAAT, SAA, CASH, CIAR, etc.)
+  insuranceAddress?: string; // Adresse de l'agence d'assurance
+  insurancePhone?: string; // Téléphone de l'assurance
+  insuranceContactName?: string; // Nom et prénom du gestionnaire de compte assurance
+  insurancePolicyNumber?: string; // Numéro de police / contrat d'assurance lié à la société
+  insuranceDeclarationMethod?: InsuranceDeclarationMethod; // Moyen de déclarer les sinistres (distance, presence, mixte)
+
+  // 3. Service & Ateliers de Maintenance
+  maintenanceType?: MaintenanceServiceType; // Service maintenance (interne, externe, mixte)
+  maintenanceAddress?: string; // Adresse de l'atelier / service de maintenance
+  maintenanceLeadName?: string; // Nom et prénom du responsable de maintenance
+  maintenanceLandline?: string; // Numéro téléphone fixe
+  maintenanceMobile?: string; // Numéro téléphone mobile
+  maintenanceEmail?: string; // Email du responsable de maintenance
 }
 
 export interface TenantUser {

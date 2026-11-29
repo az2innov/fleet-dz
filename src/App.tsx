@@ -58,6 +58,14 @@ export default function App() {
       if (search.includes('view=pwa') || search.includes('mode=pwa')) {
         return 'pwa_driver';
       }
+      try {
+        const stored = localStorage.getItem('dz_fleet_session');
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (parsed.role === 'root') return 'root_backoffice';
+          if (parsed.role === 'driver') return 'pwa_driver';
+        }
+      } catch (e) {}
     }
     return 'dashboard';
   });

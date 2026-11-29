@@ -25,9 +25,24 @@ import {
   Layers,
   Sparkles,
   ExternalLink,
-  X
+  X,
+  Phone,
+  Mail,
+  MapPin,
+  Wrench,
+  Car,
+  Smartphone,
+  Radio,
+  FileSpreadsheet
 } from 'lucide-react';
-import { Tenant, TenantUser, TenantBackupSummary, UserRole } from '../types.js';
+import { 
+  Tenant, 
+  TenantUser, 
+  TenantBackupSummary, 
+  UserRole,
+  InsuranceDeclarationMethod,
+  MaintenanceServiceType 
+} from '../types.js';
 
 interface RootBackOfficeProps {
   currentTenantId: string;
@@ -97,6 +112,28 @@ export const RootBackOffice: React.FC<RootBackOfficeProps> = ({
     email: '',
     brandColor: '#059669',
     plan: 'enterprise' as const,
+
+    // 1. Société & Gestionnaire du Parc
+    fleetManagerName: '',
+    fleetManagerLandline: '',
+    fleetManagerMobile: '',
+    fleetManagerEmail: '',
+
+    // 2. Assurance Flotte
+    insuranceName: 'CAAT',
+    insuranceAddress: '',
+    insurancePhone: '',
+    insuranceContactName: '',
+    insurancePolicyNumber: '',
+    insuranceDeclarationMethod: 'distance' as InsuranceDeclarationMethod,
+
+    // 3. Service Maintenance
+    maintenanceType: 'interne' as MaintenanceServiceType,
+    maintenanceAddress: '',
+    maintenanceLeadName: '',
+    maintenanceLandline: '',
+    maintenanceMobile: '',
+    maintenanceEmail: '',
   });
 
   // Form state for New User
@@ -180,6 +217,28 @@ export const RootBackOffice: React.FC<RootBackOfficeProps> = ({
         email: newTenantForm.email,
         brandColor: newTenantForm.brandColor,
         plan: newTenantForm.plan,
+
+        // 1. Gestionnaire du Parc
+        fleetManagerName: newTenantForm.fleetManagerName,
+        fleetManagerLandline: newTenantForm.fleetManagerLandline,
+        fleetManagerMobile: newTenantForm.fleetManagerMobile,
+        fleetManagerEmail: newTenantForm.fleetManagerEmail,
+
+        // 2. Assurance Flotte
+        insuranceName: newTenantForm.insuranceName,
+        insuranceAddress: newTenantForm.insuranceAddress,
+        insurancePhone: newTenantForm.insurancePhone,
+        insuranceContactName: newTenantForm.insuranceContactName,
+        insurancePolicyNumber: newTenantForm.insurancePolicyNumber,
+        insuranceDeclarationMethod: newTenantForm.insuranceDeclarationMethod,
+
+        // 3. Service Maintenance
+        maintenanceType: newTenantForm.maintenanceType,
+        maintenanceAddress: newTenantForm.maintenanceAddress,
+        maintenanceLeadName: newTenantForm.maintenanceLeadName,
+        maintenanceLandline: newTenantForm.maintenanceLandline,
+        maintenanceMobile: newTenantForm.maintenanceMobile,
+        maintenanceEmail: newTenantForm.maintenanceEmail,
       };
 
       const res = await fetch('/api/root/tenants', {
@@ -589,19 +648,107 @@ export const RootBackOffice: React.FC<RootBackOfficeProps> = ({
                       </button>
                     </div>
 
-                    {/* Fiscal & Contact Info */}
-                    <div className="bg-slate-50 dark:bg-slate-800/40 rounded-xl p-3 border border-slate-100 dark:border-slate-800 text-xs space-y-1 mb-4">
+                    {/* Fiscal & Siège Social */}
+                    <div className="bg-slate-50 dark:bg-slate-800/40 rounded-xl p-2.5 border border-slate-100 dark:border-slate-800 text-xs space-y-1 mb-3">
                       <div className="flex justify-between text-slate-600 dark:text-slate-400">
-                        <span>NIF Fiscal :</span>
-                        <span className="font-mono font-semibold text-slate-900 dark:text-slate-200">{t.nif}</span>
+                        <span className="text-[11px]">NIF / RC :</span>
+                        <span className="font-mono text-slate-800 dark:text-slate-200 text-[11px] font-semibold">{t.nif || 'N/A'} • {t.rc || 'N/A'}</span>
                       </div>
-                      <div className="flex justify-between text-slate-600 dark:text-slate-400">
-                        <span>RC Commerce :</span>
-                        <span className="font-mono text-slate-700 dark:text-slate-300">{t.rc}</span>
+                      {t.address && (
+                        <div className="flex items-start gap-1.5 pt-1 border-t border-slate-200/50 dark:border-slate-700/50 text-slate-600 dark:text-slate-400">
+                          <MapPin className="w-3.5 h-3.5 text-rose-500 shrink-0 mt-0.5" />
+                          <span className="text-[11px] text-slate-700 dark:text-slate-300 leading-snug line-clamp-1" title={t.address}>{t.address}</span>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 3 Départements / Contacts Clés */}
+                    <div className="space-y-2 mb-3">
+                      {/* 1. Gestionnaire de Parc */}
+                      <div className="bg-blue-50/60 dark:bg-blue-950/20 rounded-xl p-2.5 border border-blue-200/60 dark:border-blue-900/40 text-xs">
+                        <div className="flex items-center justify-between mb-1">
+                          <span className="font-bold text-blue-900 dark:text-blue-300 text-[11px] flex items-center gap-1">
+                            <Car className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                            Gestionnaire de Parc
+                          </span>
+                        </div>
+                        <div className="font-semibold text-slate-800 dark:text-slate-200 text-[11px]">
+                          {t.fleetManagerName || 'Non assigné'}
+                        </div>
+                        <div className="flex items-center gap-2 mt-1 text-[10px] text-slate-500 dark:text-slate-400 flex-wrap">
+                          {(t.fleetManagerMobile || t.fleetManagerLandline) && (
+                            <span className="flex items-center gap-1 font-mono">
+                              <Smartphone className="w-3 h-3 text-blue-500" />
+                              {t.fleetManagerMobile || t.fleetManagerLandline}
+                            </span>
+                          )}
+                          {t.fleetManagerEmail && (
+                            <span className="flex items-center gap-1 truncate max-w-[170px]" title={t.fleetManagerEmail}>
+                              <Mail className="w-3 h-3 text-blue-500" />
+                              {t.fleetManagerEmail}
+                            </span>
+                          )}
+                        </div>
                       </div>
-                      <div className="flex justify-between text-slate-600 dark:text-slate-400">
-                        <span>Contact officiel :</span>
-                        <span className="truncate max-w-[180px] text-slate-700 dark:text-slate-300">{t.email}</span>
+
+                      {/* 2. Assurance Flotte & Sinistres */}
+                      <div className="bg-amber-50/60 dark:bg-amber-950/20 rounded-xl p-2.5 border border-amber-200/60 dark:border-amber-900/40 text-xs">
+                        <div className="flex items-center justify-between mb-1">
+                          <span className="font-bold text-amber-900 dark:text-amber-300 text-[11px] flex items-center gap-1">
+                            <ShieldCheck className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                            Assurance & Sinistres
+                          </span>
+                          <span className="text-[9px] uppercase font-bold px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-300">
+                            {t.insuranceDeclarationMethod === 'distance' ? 'À distance' : t.insuranceDeclarationMethod === 'presence' ? 'Présence' : 'Mixte'}
+                          </span>
+                        </div>
+                        <div className="font-semibold text-slate-800 dark:text-slate-200 text-[11px] flex items-center justify-between">
+                          <span>{t.insuranceName || 'Assurance non renseignée'}</span>
+                          {t.insurancePolicyNumber && (
+                            <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400">N° {t.insurancePolicyNumber}</span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 mt-1 text-[10px] text-slate-500 dark:text-slate-400 flex-wrap">
+                          {t.insuranceContactName && (
+                            <span>Resp: {t.insuranceContactName}</span>
+                          )}
+                          {t.insurancePhone && (
+                            <span className="flex items-center gap-1 font-mono">
+                              <Phone className="w-3 h-3 text-amber-500" />
+                              {t.insurancePhone}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* 3. Service Maintenance */}
+                      <div className="bg-emerald-50/60 dark:bg-emerald-950/20 rounded-xl p-2.5 border border-emerald-200/60 dark:border-emerald-900/40 text-xs">
+                        <div className="flex items-center justify-between mb-1">
+                          <span className="font-bold text-emerald-900 dark:text-emerald-300 text-[11px] flex items-center gap-1">
+                            <Wrench className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                            Service Maintenance
+                          </span>
+                          <span className="text-[9px] uppercase font-bold px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300">
+                            {t.maintenanceType || 'interne'}
+                          </span>
+                        </div>
+                        <div className="font-semibold text-slate-800 dark:text-slate-200 text-[11px]">
+                          {t.maintenanceLeadName || 'Non renseigné'}
+                        </div>
+                        <div className="flex items-center gap-2 mt-1 text-[10px] text-slate-500 dark:text-slate-400 flex-wrap">
+                          {(t.maintenanceMobile || t.maintenanceLandline) && (
+                            <span className="flex items-center gap-1 font-mono">
+                              <Smartphone className="w-3 h-3 text-emerald-500" />
+                              {t.maintenanceMobile || t.maintenanceLandline}
+                            </span>
+                          )}
+                          {t.maintenanceAddress && (
+                            <span className="flex items-center gap-1 truncate max-w-[170px]" title={t.maintenanceAddress}>
+                              <MapPin className="w-3 h-3 text-emerald-500" />
+                              {t.maintenanceAddress}
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
 
@@ -942,153 +1089,808 @@ export const RootBackOffice: React.FC<RootBackOfficeProps> = ({
 
       {/* ======================= MODAL: ADD TENANT ======================= */}
       {isAddTenantModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-2xl w-full border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
-            <div className="p-6 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-              <div>
-                <h3 className="text-lg font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
-                  <Building2 className="w-5 h-5 text-emerald-500" />
-                  Créer un Nouveau Tenant Entreprise
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">Configuration de l'organisation et initialisation des comptes avec isolation totale</p>
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-3xl w-full border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
+            <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50/50 dark:bg-slate-800/40">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center shrink-0 border border-emerald-500/20">
+                  <Building2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
+                    Créer un Nouveau Tenant Entreprise
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">Configuration de l'organisation, du parc, de l'assurance et des ateliers avec isolation totale</p>
+                </div>
               </div>
               <button 
                 onClick={() => setIsAddTenantModalOpen(false)}
-                className="p-2 rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="p-2 rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleCreateTenant} className="p-6 space-y-4 overflow-y-auto flex-1">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Nom de l'Entreprise / Filiale *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Ex: Naftal Distribution"
-                    value={newTenantForm.name}
-                    onChange={e => handleTenantNameChange(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-900 dark:text-white focus:ring-2 focus:ring-emerald-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Code Court (Slug Normalisé) *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Ex: naftal"
-                    value={newTenantForm.slug}
-                    onChange={e => setNewTenantForm({ ...newTenantForm, slug: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-mono text-slate-900 dark:text-white focus:ring-2 focus:ring-emerald-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Secteur d'Activité
-                  </label>
-                  <input
-                    type="text"
-                    value={newTenantForm.companyType}
-                    onChange={e => setNewTenantForm({ ...newTenantForm, companyType: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Wilaya de Rattachement
-                  </label>
-                  <input
-                    type="text"
-                    value={newTenantForm.wilaya}
-                    onChange={e => setNewTenantForm({ ...newTenantForm, wilaya: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    NIF Fiscal
-                  </label>
-                  <input
-                    type="text"
-                    value={newTenantForm.nif}
-                    onChange={e => setNewTenantForm({ ...newTenantForm, nif: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-mono text-slate-900 dark:text-white"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    RC Commerce
-                  </label>
-                  <input
-                    type="text"
-                    value={newTenantForm.rc}
-                    onChange={e => setNewTenantForm({ ...newTenantForm, rc: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-mono text-slate-900 dark:text-white"
-                  />
-                </div>
-              </div>
-
-              {/* Code Organisation & Provisionnement Manuel */}
-              <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
-                <div className="flex items-center gap-2">
-                  <KeyRound className="w-4 h-4 text-emerald-500" />
-                  <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-800 dark:text-slate-200">
-                    Code Identifiant Unique de l'Organisation (Tenant Code)
+            <form onSubmit={handleCreateTenant} className="p-6 space-y-6 overflow-y-auto flex-1 text-xs">
+              
+              {/* SECTION 1 : SOCIÉTÉ DU TENANT */}
+              <div className="space-y-3.5">
+                <div className="flex items-center gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
+                  <Building2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  <h4 className="text-xs font-black uppercase tracking-wider text-slate-900 dark:text-slate-100">
+                    1. Société & Siège de l'Entreprise
                   </h4>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Code Organisation Communiqué aux Utilisateurs *
-                  </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Nom de l'Entreprise / Filiale *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Ex: Naftal Distribution"
+                      value={newTenantForm.name}
+                      onChange={e => handleTenantNameChange(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-900 dark:text-white focus:ring-2 focus:ring-emerald-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Code Court (Slug Normalisé) *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Ex: naftal"
+                      value={newTenantForm.slug}
+                      onChange={e => setNewTenantForm({ ...newTenantForm, slug: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-900 dark:text-white focus:ring-2 focus:ring-emerald-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Secteur d'Activité
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Ex: Énergie & Hydrocarbures, BTPH, Agro-Alimentaire"
+                      value={newTenantForm.companyType}
+                      onChange={e => setNewTenantForm({ ...newTenantForm, companyType: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Wilaya de Rattachement
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Ex: 16 - Alger, 30 - Ouargla, 06 - Béjaïa"
+                      value={newTenantForm.wilaya}
+                      onChange={e => setNewTenantForm({ ...newTenantForm, wilaya: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Adresse de la Société (Siège Social / Base Opérationnelle) *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Ex: Route des Dunes, BP 73, Chéraga, 16002 Alger"
+                      value={newTenantForm.address}
+                      onChange={e => setNewTenantForm({ ...newTenantForm, address: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white font-medium focus:ring-2 focus:ring-emerald-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      NIF Fiscal
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="000016001298453"
+                      value={newTenantForm.nif}
+                      onChange={e => setNewTenantForm({ ...newTenantForm, nif: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      RC Commerce
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="16/00-0128945B01"
+                      value={newTenantForm.rc}
+                      onChange={e => setNewTenantForm({ ...newTenantForm, rc: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+
+                {/* Code Identifiant Unique */}
+                <div className="p-3.5 bg-indigo-50/70 dark:bg-indigo-950/30 rounded-2xl border border-indigo-200 dark:border-indigo-800/40 space-y-2">
+                  <div className="flex items-center gap-2">
+                    <KeyRound className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                    <label className="font-extrabold text-indigo-900 dark:text-indigo-200 uppercase tracking-wide">
+                      Code Identifiant Unique de l'Organisation (Tenant Code) *
+                    </label>
+                  </div>
                   <input
                     type="text"
                     required
                     placeholder="Ex: SONATRACH-001, NAFTAL-001"
                     value={newTenantForm.tenantCode}
                     onChange={e => setNewTenantForm({ ...newTenantForm, tenantCode: e.target.value.toUpperCase() })}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-mono font-bold uppercase text-emerald-600 dark:text-emerald-400 focus:ring-2 focus:ring-emerald-500"
+                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-700 text-sm font-mono font-black uppercase text-indigo-700 dark:text-indigo-300 focus:ring-2 focus:ring-indigo-500"
                   />
-                  <p className="text-[11px] text-slate-500 mt-1">
-                    Ce code confidentiel sera transmis par le Root aux collaborateurs de ce tenant pour leur permettre de s'authentifier sans divulgation des autres entreprises hébergées (Zero Discovery).
-                  </p>
-                </div>
-
-                <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/40 text-xs text-amber-800 dark:text-amber-300 space-y-1">
-                  <div className="font-bold flex items-center gap-1.5">
-                    <ShieldCheck className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                    Création Manuelle des Comptes d'Accès
-                  </div>
-                  <p>
-                    Conformément à la politique d'isolation et à la liberté de choix des emails, aucun compte n'est généré automatiquement. Une fois le tenant créé, vous ajouterez manuellement chaque utilisateur avec son adresse email personnelle ou professionnelle choisie (Super Admin, Resp. Maintenance, Resp. Parc, Contrôleur, Chauffeurs).
+                  <p className="text-[10px] text-slate-500">
+                    Ce code unique sera communiqué à tous les utilisateurs du tenant pour leur connexion sécurisée sans divulgation d'autres entreprises (Zero Discovery).
                   </p>
                 </div>
               </div>
 
-              <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex justify-end gap-3">
+              {/* SECTION 2 : GESTIONNAIRE DU PARC */}
+              <div className="space-y-3.5 pt-2">
+                <div className="flex items-center gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
+                  <Car className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                  <h4 className="text-xs font-black uppercase tracking-wider text-slate-900 dark:text-slate-100">
+                    2. Gestionnaire du Parc Automobile
+                  </h4>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Nom et Prénom du Gestionnaire du Parc
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Ex: Djamel Rahmani"
+                      value={newTenantForm.fleetManagerName}
+                      onChange={e => setNewTenantForm({ ...newTenantForm, fleetManagerName: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white font-medium"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Email Personnel / Professionnel du Gestionnaire
+                    </label>
+                    <input
+                      type="email"
+                      placeholder="Ex: d.rahmani@entreprise.dz ou RespParc@sonatrach.com"
+                      value={newTenantForm.fleetManagerEmail}
+                      onChange={e => setNewTenantForm({ ...newTenantForm, fleetManagerEmail: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Numéro de Téléphone Mobile (Gestionnaire)
+                    </label>
+                    <input
+                      type="tel"
+                      placeholder="Ex: +213 661 50 12 34"
+                      value={newTenantForm.fleetManagerMobile}
+                      onChange={e => setNewTenantForm({ ...newTenantForm, fleetManagerMobile: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Numéro de Téléphone Fixe (Bureau Flotte)
+                    </label>
+                    <input
+                      type="tel"
+                      placeholder="Ex: +213 29 73 80 30"
+                      value={newTenantForm.fleetManagerLandline}
+                      onChange={e => setNewTenantForm({ ...newTenantForm, fleetManagerLandline: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* SECTION 3 : ASSURANCE FLOTTE & GESTION DES SINISTRES */}
+              <div className="space-y-3.5 pt-2">
+                <div className="flex items-center gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
+                  <Shield className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                  <h4 className="text-xs font-black uppercase tracking-wider text-slate-900 dark:text-slate-100">
+                    3. Assurance Flotte & Gestion des Incidents
+                  </h4>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Compagnie d'Assurance (Nom)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Ex: CAAT, SAA, CASH, CIAR, 2A, GAM..."
+                      value={newTenantForm.insuranceName}
+                      onChange={e => setNewTenantForm({ ...newTenantForm, insuranceName: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white font-medium"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      N° de Police / Contrat d'Assurance Flotte
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Ex: POL-CASH-HMD-2026/0942"
+                      value={newTenantForm.insurancePolicyNumber}
+                      onChange={e => setNewTenantForm({ ...newTenantForm, insurancePolicyNumber: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Adresse de l'Agence d'Assurance
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Ex: Direction Régionale Béjaïa, Bd Amirouche"
+                      value={newTenantForm.insuranceAddress}
+                      onChange={e => setNewTenantForm({ ...newTenantForm, insuranceAddress: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Téléphone de l'Agence d'Assurance
+                    </label>
+                    <input
+                      type="tel"
+                      placeholder="Ex: +213 29 73 45 67"
+                      value={newTenantForm.insurancePhone}
+                      onChange={e => setNewTenantForm({ ...newTenantForm, insurancePhone: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Nom et Prénom du Gestionnaire de Compte Assurance
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Ex: Abdelkader Benali (Chargé de Clientèle)"
+                      value={newTenantForm.insuranceContactName}
+                      onChange={e => setNewTenantForm({ ...newTenantForm, insuranceContactName: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Moyen de Déclarer les Sinistres *
+                    </label>
+                    <select
+                      value={newTenantForm.insuranceDeclarationMethod}
+                      onChange={e => setNewTenantForm({ ...newTenantForm, insuranceDeclarationMethod: e.target.value as InsuranceDeclarationMethod })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-900 dark:text-white"
+                    >
+                      <option value="distance">À distance (Télétransmission en ligne & API ANPDP)</option>
+                      <option value="presence">En présence (Dépôt physique en agence)</option>
+                      <option value="mixte">Mixte (À distance & En agence)</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              {/* SECTION 4 : SERVICE & ATELIERS DE MAINTENANCE */}
+              <div className="space-y-3.5 pt-2">
+                <div className="flex items-center gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
+                  <Wrench className="w-4 h-4 text-purple-600 dark:text-purple-400" />
+                  <h4 className="text-xs font-black uppercase tracking-wider text-slate-900 dark:text-slate-100">
+                    4. Service & Ateliers de Maintenance
+                  </h4>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Organisation de la Maintenance *
+                    </label>
+                    <select
+                      value={newTenantForm.maintenanceType}
+                      onChange={e => setNewTenantForm({ ...newTenantForm, maintenanceType: e.target.value as MaintenanceServiceType })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-900 dark:text-white"
+                    >
+                      <option value="interne">Service Interne (Atelier mécanique propre à l'entreprise)</option>
+                      <option value="externe">Service Externe (Réseau de garages conventionnés)</option>
+                      <option value="mixte">Mixte (Entretien courant interne + Concessionnaires)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Adresse de l'Atelier / Service de Maintenance
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Ex: Hangar Ateliers Mécaniques, Base Irara, Hassi Messaoud"
+                      value={newTenantForm.maintenanceAddress}
+                      onChange={e => setNewTenantForm({ ...newTenantForm, maintenanceAddress: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Nom et Prénom du Responsable de Maintenance
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Ex: Kamel Meziane"
+                      value={newTenantForm.maintenanceLeadName}
+                      onChange={e => setNewTenantForm({ ...newTenantForm, maintenanceLeadName: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white font-medium"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Email du Responsable de Maintenance
+                    </label>
+                    <input
+                      type="email"
+                      placeholder="Ex: k.meziane@entreprise.dz ou RespMaintenance@sonatrach.com"
+                      value={newTenantForm.maintenanceEmail}
+                      onChange={e => setNewTenantForm({ ...newTenantForm, maintenanceEmail: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Numéro de Téléphone Mobile (Resp. Maintenance)
+                    </label>
+                    <input
+                      type="tel"
+                      placeholder="Ex: +213 661 80 98 76"
+                      value={newTenantForm.maintenanceMobile}
+                      onChange={e => setNewTenantForm({ ...newTenantForm, maintenanceMobile: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Numéro de Téléphone Fixe (Atelier Maintenance)
+                    </label>
+                    <input
+                      type="tel"
+                      placeholder="Ex: +213 29 73 80 20"
+                      value={newTenantForm.maintenanceLandline}
+                      onChange={e => setNewTenantForm({ ...newTenantForm, maintenanceLandline: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Rappel Politique d'Isolation */}
+              <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/40 text-[11px] text-amber-800 dark:text-amber-300 space-y-1">
+                <div className="font-bold flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                  Création Manuelle des Comptes d'Accès
+                </div>
+                <p>
+                  Conformément à la politique d'isolation et à la liberté de choix des emails, aucun compte d'accès n'est créé automatiquement. Une fois l'organisation enregistrée, vous pourrez créer manuellement chaque collaborateur avec l'adresse email de son choix (Super Admin, Resp. Maintenance, Resp. Parc, Contrôleur, Chauffeurs).
+                </p>
+              </div>
+
+              <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex justify-end gap-3 sticky bottom-0 bg-white dark:bg-slate-900 py-2">
                 <button
                   type="button"
                   onClick={() => setIsAddTenantModalOpen(false)}
-                  className="px-4 py-2 rounded-xl text-slate-600 dark:text-slate-300 font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 text-sm"
+                  className="px-4 py-2 rounded-xl text-slate-600 dark:text-slate-300 font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 text-xs cursor-pointer"
                 >
                   Annuler
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm shadow-md shadow-emerald-900/30"
+                  className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-md shadow-emerald-900/30 cursor-pointer"
                 >
                   Créer et Déployer le Tenant
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ======================= MODAL: EDIT TENANT ======================= */}
+      {isEditTenantModalOpen && editingTenant && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-3xl w-full border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
+            <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50/50 dark:bg-slate-800/40">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-blue-500/10 text-blue-600 flex items-center justify-center shrink-0 border border-blue-500/20">
+                  <Edit3 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
+                    Modifier les Coordonnées du Tenant : {editingTenant.name}
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">Mise à jour des coordonnées de la société, du gestionnaire de parc, de l'assurance et de la maintenance</p>
+                </div>
+              </div>
+              <button 
+                onClick={() => setIsEditTenantModalOpen(false)}
+                className="p-2 rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEditTenant} className="p-6 space-y-6 overflow-y-auto flex-1 text-xs">
+              
+              {/* 1. SOCIÉTÉ */}
+              <div className="space-y-3.5">
+                <div className="flex items-center gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
+                  <Building2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  <h4 className="text-xs font-black uppercase tracking-wider text-slate-900 dark:text-slate-100">
+                    1. Société & Siège de l'Entreprise
+                  </h4>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Nom de l'Entreprise / Filiale *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={editingTenant.name}
+                      onChange={e => setEditingTenant({ ...editingTenant, name: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Code Organisation (Tenant Code)
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={editingTenant.tenantCode || ''}
+                      onChange={e => setEditingTenant({ ...editingTenant, tenantCode: e.target.value.toUpperCase() })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono font-bold uppercase text-indigo-600 dark:text-indigo-400"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Secteur d'Activité
+                    </label>
+                    <input
+                      type="text"
+                      value={editingTenant.companyType}
+                      onChange={e => setEditingTenant({ ...editingTenant, companyType: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Wilaya de Rattachement
+                    </label>
+                    <input
+                      type="text"
+                      value={editingTenant.wilaya}
+                      onChange={e => setEditingTenant({ ...editingTenant, wilaya: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Adresse de la Société (Siège Social / Base) *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={editingTenant.address}
+                      onChange={e => setEditingTenant({ ...editingTenant, address: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white font-medium"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      NIF Fiscal
+                    </label>
+                    <input
+                      type="text"
+                      value={editingTenant.nif}
+                      onChange={e => setEditingTenant({ ...editingTenant, nif: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      RC Commerce
+                    </label>
+                    <input
+                      type="text"
+                      value={editingTenant.rc}
+                      onChange={e => setEditingTenant({ ...editingTenant, rc: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* 2. GESTIONNAIRE PARC */}
+              <div className="space-y-3.5 pt-2">
+                <div className="flex items-center gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
+                  <Car className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                  <h4 className="text-xs font-black uppercase tracking-wider text-slate-900 dark:text-slate-100">
+                    2. Gestionnaire du Parc Automobile
+                  </h4>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Nom et Prénom du Gestionnaire du Parc
+                    </label>
+                    <input
+                      type="text"
+                      value={editingTenant.fleetManagerName || ''}
+                      onChange={e => setEditingTenant({ ...editingTenant, fleetManagerName: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white font-medium"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Email Personnel / Professionnel
+                    </label>
+                    <input
+                      type="email"
+                      value={editingTenant.fleetManagerEmail || ''}
+                      onChange={e => setEditingTenant({ ...editingTenant, fleetManagerEmail: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Téléphone Mobile (Gestionnaire)
+                    </label>
+                    <input
+                      type="tel"
+                      value={editingTenant.fleetManagerMobile || ''}
+                      onChange={e => setEditingTenant({ ...editingTenant, fleetManagerMobile: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Téléphone Fixe (Bureau Flotte)
+                    </label>
+                    <input
+                      type="tel"
+                      value={editingTenant.fleetManagerLandline || ''}
+                      onChange={e => setEditingTenant({ ...editingTenant, fleetManagerLandline: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* 3. ASSURANCE */}
+              <div className="space-y-3.5 pt-2">
+                <div className="flex items-center gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
+                  <Shield className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                  <h4 className="text-xs font-black uppercase tracking-wider text-slate-900 dark:text-slate-100">
+                    3. Assurance Flotte & Incidents
+                  </h4>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Nom de la Compagnie d'Assurance
+                    </label>
+                    <input
+                      type="text"
+                      value={editingTenant.insuranceName || ''}
+                      onChange={e => setEditingTenant({ ...editingTenant, insuranceName: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white font-medium"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      N° de Police / Contrat d'Assurance
+                    </label>
+                    <input
+                      type="text"
+                      value={editingTenant.insurancePolicyNumber || ''}
+                      onChange={e => setEditingTenant({ ...editingTenant, insurancePolicyNumber: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Adresse de l'Agence Assurance
+                    </label>
+                    <input
+                      type="text"
+                      value={editingTenant.insuranceAddress || ''}
+                      onChange={e => setEditingTenant({ ...editingTenant, insuranceAddress: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Téléphone de l'Agence Assurance
+                    </label>
+                    <input
+                      type="tel"
+                      value={editingTenant.insurancePhone || ''}
+                      onChange={e => setEditingTenant({ ...editingTenant, insurancePhone: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Nom et Prénom du Gestionnaire de Compte
+                    </label>
+                    <input
+                      type="text"
+                      value={editingTenant.insuranceContactName || ''}
+                      onChange={e => setEditingTenant({ ...editingTenant, insuranceContactName: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Moyen de Déclarer les Sinistres *
+                    </label>
+                    <select
+                      value={editingTenant.insuranceDeclarationMethod || 'distance'}
+                      onChange={e => setEditingTenant({ ...editingTenant, insuranceDeclarationMethod: e.target.value as InsuranceDeclarationMethod })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-900 dark:text-white"
+                    >
+                      <option value="distance">À distance (Télétransmission en ligne & API ANPDP)</option>
+                      <option value="presence">En présence (Dépôt physique en agence)</option>
+                      <option value="mixte">Mixte (À distance & En agence)</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              {/* 4. MAINTENANCE */}
+              <div className="space-y-3.5 pt-2">
+                <div className="flex items-center gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
+                  <Wrench className="w-4 h-4 text-purple-600 dark:text-purple-400" />
+                  <h4 className="text-xs font-black uppercase tracking-wider text-slate-900 dark:text-slate-100">
+                    4. Service & Ateliers de Maintenance
+                  </h4>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Organisation de la Maintenance
+                    </label>
+                    <select
+                      value={editingTenant.maintenanceType || 'interne'}
+                      onChange={e => setEditingTenant({ ...editingTenant, maintenanceType: e.target.value as MaintenanceServiceType })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-900 dark:text-white"
+                    >
+                      <option value="interne">Service Interne (Atelier mécanique d'entreprise)</option>
+                      <option value="externe">Service Externe (Garages conventionnés)</option>
+                      <option value="mixte">Mixte (Entretien rapide interne + Concessionnaires)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Adresse de l'Atelier / Service de Maintenance
+                    </label>
+                    <input
+                      type="text"
+                      value={editingTenant.maintenanceAddress || ''}
+                      onChange={e => setEditingTenant({ ...editingTenant, maintenanceAddress: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Nom et Prénom du Responsable de Maintenance
+                    </label>
+                    <input
+                      type="text"
+                      value={editingTenant.maintenanceLeadName || ''}
+                      onChange={e => setEditingTenant({ ...editingTenant, maintenanceLeadName: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white font-medium"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Email du Responsable de Maintenance
+                    </label>
+                    <input
+                      type="email"
+                      value={editingTenant.maintenanceEmail || ''}
+                      onChange={e => setEditingTenant({ ...editingTenant, maintenanceEmail: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Téléphone Mobile (Resp. Maintenance)
+                    </label>
+                    <input
+                      type="tel"
+                      value={editingTenant.maintenanceMobile || ''}
+                      onChange={e => setEditingTenant({ ...editingTenant, maintenanceMobile: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Téléphone Fixe (Atelier Maintenance)
+                    </label>
+                    <input
+                      type="tel"
+                      value={editingTenant.maintenanceLandline || ''}
+                      onChange={e => setEditingTenant({ ...editingTenant, maintenanceLandline: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex justify-end gap-3 sticky bottom-0 bg-white dark:bg-slate-900 py-2">
+                <button
+                  type="button"
+                  onClick={() => setIsEditTenantModalOpen(false)}
+                  className="px-4 py-2 rounded-xl text-slate-600 dark:text-slate-300 font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 text-xs cursor-pointer"
+                >
+                  Annuler
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow-md shadow-blue-900/30 cursor-pointer"
+                >
+                  Enregistrer les Modifications
                 </button>
               </div>
             </form>

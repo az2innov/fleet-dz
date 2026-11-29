@@ -284,13 +284,35 @@ export class FleetDatabase {
       nif: '000016001298453',
       nis: '000016001298453001',
       rc: '16/00-0128945B01',
-      address: 'Zone Industrielle Irara, BP 50, Hassi Messaoud, Ouargla',
+      address: 'Zone Industrielle Irara, BP 50, Hassi Messaoud, 30100 Ouargla',
       phone: '+213 29 73 80 00',
       email: 'contact@sonatrach-dz.com',
       brandColor: '#059669',
       plan: 'sovereign_on_premise',
       status: 'active',
       createdAt: '2024-01-15T08:00:00Z',
+
+      // Gestionnaire du Parc
+      fleetManagerName: 'Djamel Rahmani',
+      fleetManagerLandline: '+213 29 73 80 30',
+      fleetManagerMobile: '+213 661 50 12 34',
+      fleetManagerEmail: 'RespParc@sonatrach.com',
+
+      // Assurance Flotte
+      insuranceName: 'CASH Assurances (Compagnie d\'Assurance des Hydrocarbures)',
+      insuranceAddress: 'Agence Hassi Messaoud, Boulevard du 1er Novembre, Ouargla',
+      insurancePhone: '+213 29 73 45 67',
+      insuranceContactName: 'Abdelkader Benali (Directeur Compte Grands Risques)',
+      insurancePolicyNumber: 'POL-CASH-HMD-2026/0942',
+      insuranceDeclarationMethod: 'distance',
+
+      // Service Maintenance
+      maintenanceType: 'interne',
+      maintenanceAddress: 'Base Vie Irara, Hangar Mécanique Lourde & Légère, Hassi Messaoud',
+      maintenanceLeadName: 'Kamel Meziane',
+      maintenanceLandline: '+213 29 73 80 20',
+      maintenanceMobile: '+213 661 80 98 76',
+      maintenanceEmail: 'RespMaintenance@sonatrach.com',
     },
     {
       id: 'tenant-cevital',
@@ -302,13 +324,35 @@ export class FleetDatabase {
       nif: '099806019234812',
       nis: '099806019234812001',
       rc: '06/00-0982341A02',
-      address: 'Nouveau Quai Portuaire, BP 153, 06000 Béjaïa',
+      address: 'Nouveau Quai Portuaire, Arrière-Port, BP 153, 06000 Béjaïa',
       phone: '+213 34 21 11 00',
       email: 'flotte@cevital-dz.com',
       brandColor: '#d97706',
       plan: 'enterprise',
       status: 'active',
       createdAt: '2024-03-01T08:00:00Z',
+
+      // Gestionnaire du Parc
+      fleetManagerName: 'Samira Benabdelkader',
+      fleetManagerLandline: '+213 34 21 11 30',
+      fleetManagerMobile: '+213 550 44 22 11',
+      fleetManagerEmail: 'gestion.flotte@cevital.com',
+
+      // Assurance Flotte
+      insuranceName: 'CAAT (Compagnie Algérienne des Assurances)',
+      insuranceAddress: 'Direction Régionale Béjaïa, Boulevard Colonel Amirouche',
+      insurancePhone: '+213 34 22 80 90',
+      insuranceContactName: 'Farid Kaci (Chargé de Clientèle Entreprises)',
+      insurancePolicyNumber: 'CAAT-BEJ-FLOTTE-88412',
+      insuranceDeclarationMethod: 'mixte',
+
+      // Service Maintenance
+      maintenanceType: 'mixte',
+      maintenanceAddress: 'Complexe Agro-Industriel, Zone Logistique Quai 12, Béjaïa',
+      maintenanceLeadName: 'Youcef Boudiaf',
+      maintenanceLandline: '+213 34 21 11 25',
+      maintenanceMobile: '+213 560 77 88 99',
+      maintenanceEmail: 'maintenance.transport@cevital.com',
     },
     {
       id: 'tenant-cosider',
@@ -320,13 +364,35 @@ export class FleetDatabase {
       nif: '000216004928174',
       nis: '000216004928174001',
       rc: '16/00-0492817C03',
-      address: 'Zone Industrielle Rouiba, Voie C, BP 64, Alger',
+      address: 'Zone Industrielle Rouiba, Voie C, BP 64, 16012 Alger',
       phone: '+213 23 85 40 10',
       email: 'materiel@cosider-dz.com',
       brandColor: '#2563eb',
       plan: 'enterprise',
       status: 'active',
       createdAt: '2024-02-10T08:00:00Z',
+
+      // Gestionnaire du Parc
+      fleetManagerName: 'Lakhdar Mansouri',
+      fleetManagerLandline: '+213 23 85 40 18',
+      fleetManagerMobile: '+213 770 12 34 88',
+      fleetManagerEmail: 'parc.rouiba@cosider-dz.com',
+
+      // Assurance Flotte
+      insuranceName: 'SAA (Société Nationale d\'Assurance)',
+      insuranceAddress: 'Agence Rouiba Centre, Avenue de la République, Alger',
+      insurancePhone: '+213 23 85 10 20',
+      insuranceContactName: 'Nassima Cherif (Gestionnaire Flottes BTPH)',
+      insurancePolicyNumber: 'SAA-FLOTTE-BTP-2026/0411',
+      insuranceDeclarationMethod: 'presence',
+
+      // Service Maintenance
+      maintenanceType: 'interne',
+      maintenanceAddress: 'Voie Centrale C, Hangar Ateliers Mécaniques, ZI Rouiba, Alger',
+      maintenanceLeadName: 'Ahmed Belhadj',
+      maintenanceLandline: '+213 23 85 40 22',
+      maintenanceMobile: '+213 661 33 55 77',
+      maintenanceEmail: 'maintenance.centrale@cosider-dz.com',
     }
   ];
 
