@@ -25,7 +25,12 @@ import {
   FileText,
   DollarSign,
   X,
-  RotateCcw
+  RotateCcw,
+  List,
+  LayoutGrid,
+  Download,
+  Printer,
+  FileSpreadsheet
 } from 'lucide-react';
 import { Vehicle, Driver, UserSession, VehicleCategory, OperationalMissionStatus } from '../types.js';
 import { VehicleFormModal } from './VehicleFormModal.js';
@@ -60,6 +65,8 @@ export const VehiclesList: React.FC<VehiclesListProps> = ({
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
   const [vehicleToEdit, setVehicleToEdit] = useState<Vehicle | null>(null);
   const [previewCarteGrise, setPreviewCarteGrise] = useState<{ title: string; url: string } | null>(null);
+  const [viewMode, setViewMode] = useState<'list' | 'cards'>('list');
+  const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
 
   // Valeurs uniques dynamiques pour les sélecteurs de filtres
   const availableMakes = Array.from(new Set(vehicles.map(v => v.make))).filter(Boolean).sort();
@@ -248,6 +255,80 @@ export const VehiclesList: React.FC<VehiclesListProps> = ({
       default:
         return { label: 'VP (Particulier)', badge: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-500/40' };
     }
+  };
+
+  // Exportation au format Excel (.csv avec BOM \uFEFF et séparateur ; pour ouverture directe dans Excel)
+  const handleExportVehiclesExcel = () => {
+    const headers = [
+      'Matricule',
+      'Genre / Categorie',
+      'Marque',
+      'Modele',
+      'Annee Immatriculation',
+      'Carburant',
+      'Motorisation',
+      'Cylindres',
+      'Boite Vitesse',
+      'Traction (Essieux)',
+      'Statut Operationnel',
+      'Statut Parc',
+      'Chauffeur Titulaire',
+      'Telephone Chauffeur',
+      'Odometre Actuel (km)',
+      'Prochaine Vidange (km)',
+      'Usure Pneus (%)',
+      'Cout Acquisition (DZD)',
+      'Entretien Cumule (DZD)',
+      'Assurance',
+      'Echeance CT',
+      'Numero Chassis (VIN)'
+    ];
+
+    const rows = filteredVehicles.map(v => {
+      const opStatus = getOperationalStatusBadge(v.operationalMissionStatus).label;
+      const cat = v.vehicleCategory || 'VP';
+      const fuel = v.fuelType === 'diesel' ? 'Gasoil' : v.fuelType === 'essence' ? 'Sans Plomb' : 'GPL';
+      const tireWear = v.tireWearPercentage !== undefined ? `${v.tireWearPercentage}%` : `${Math.min(100, Math.round((Math.max(0, v.mileage - (v.lastTireChangeKm || 0)) / (v.tireLifespanKm || 50000)) * 100))}%`;
+      return [
+        `"${v.plate}"`,
+        `"${cat}"`,
+        `"${v.make}"`,
+        `"${v.model}"`,
+        `${v.registrationYear || v.year}`,
+        `"${fuel}"`,
+        `"${v.engineDisplacement || '1.6L'}"`,
+        `${v.engineCylinders || 4}`,
+        `"${v.transmissionType || 'Manuelle'} ${v.transmissionGears ? `${v.transmissionGears}v` : ''}"`,
+        `"${v.drivetrain || '4x2'}"`,
+        `"${opStatus}"`,
+        `"${v.status}"`,
+        `"${(v.driverName || 'Non affecté').replace(/"/g, '""')}"`,
+        `"${v.driverPhone || ''}"`,
+        `${v.mileage || 0}`,
+        `${v.nextServiceKm || 0}`,
+        `"${tireWear}"`,
+        `${v.acquisitionCostDZD || 0}`,
+        `${v.totalMaintenanceCostDZD || 0}`,
+        `"${v.insuranceCompany || 'CAAT'} (${v.insuranceExpiry || ''})"`,
+        `"${v.technicalControlExpiry || ''}"`,
+        `"${v.chassisNumber || ''}"`
+      ].join(';');
+    });
+
+    const csvContent = '\uFEFF' + [headers.join(';'), ...rows].join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    const filterContext = operationalStatusFilter !== 'all' 
+      ? `_${operationalStatusFilter}` 
+      : statusFilter !== 'all' 
+      ? `_${statusFilter}` 
+      : '';
+    link.setAttribute('download', `dzfleet_parc_vehicules${filterContext}_${new Date().toISOString().slice(0, 10)}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
   };
 
   return (
@@ -558,7 +639,178 @@ export const VehiclesList: React.FC<VehiclesListProps> = ({
         </div>
       </div>
 
-      {/* Vehicles Grid */}
+      {/* Barre d'Action : Sélecteur de Mode d'Affichage (Niveau 1 Liste vs Niveau 2 Fiches) & Exports */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-[#121929] border border-slate-200/90 dark:border-[#222f47] rounded-2xl p-3.5 shadow-xs">
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center bg-slate-100 dark:bg-[#0c121e] p-1 rounded-xl border border-slate-200 dark:border-[#1e2a3f]">
+            <button
+              type="button"
+              onClick={() => setViewMode('list')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                viewMode === 'list'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+              title="Premier niveau d'affichage : Liste synthétique des véhicules"
+            >
+              <List className="w-4 h-4" />
+              <span>1. Vue Liste ({filteredVehicles.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('cards')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                viewMode === 'cards'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+              title="Deuxième niveau : Fiches détaillées"
+            >
+              <LayoutGrid className="w-4 h-4" />
+              <span>2. Vue Fiches</span>
+            </button>
+          </div>
+
+          <span className="text-[11px] text-slate-400 dark:text-slate-500 hidden md:inline-flex items-center gap-1 pl-2">
+            💡 Cliquez sur un véhicule pour afficher sa fiche détaillée complète
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2 flex-wrap self-end sm:self-auto">
+          {/* Bouton Export Excel */}
+          <button
+            type="button"
+            onClick={handleExportVehiclesExcel}
+            className="px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700 text-xs font-bold flex items-center gap-1.5 transition-all shadow-xs cursor-pointer"
+            title="Exporter la liste filtrée au format Excel (.csv)"
+          >
+            <FileSpreadsheet className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+            <span>Exporter Excel</span>
+          </button>
+
+          {/* Bouton Imprimer */}
+          <button
+            type="button"
+            onClick={() => setIsPrintModalOpen(true)}
+            className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#1c273e] dark:hover:bg-[#253452] text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
+            title="Imprimer ou enregistrer en PDF la liste filtrée"
+          >
+            <Printer className="w-4 h-4 text-slate-500 dark:text-slate-400" />
+            <span>Imprimer la Liste</span>
+          </button>
+        </div>
+      </div>
+
+      {/* 1. NIVEAU 1 : AFFICHAGE SOUS FORME DE LISTE TABLEAU SYNTHÉTIQUE */}
+      {viewMode === 'list' ? (
+        <div className="bg-white dark:bg-[#121929] border border-slate-200/90 dark:border-[#222f47] rounded-2xl shadow-xs overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="bg-slate-50/80 dark:bg-[#0c121e] border-b border-slate-200/80 dark:border-[#1e2a3f] text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                  <th className="py-3 px-4">Matricule</th>
+                  <th className="py-3 px-4">Véhicule (Marque & Modèle)</th>
+                  <th className="py-3 px-4">Année / Carburant</th>
+                  <th className="py-3 px-4">Statut Opérationnel</th>
+                  <th className="py-3 px-4">Chauffeur Titulaire</th>
+                  <th className="py-3 px-4 text-right">Odomètre (km)</th>
+                  <th className="py-3 px-4 text-right">Entretien Cumulé</th>
+                  <th className="py-3 px-4 text-center">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-[#1e2a3f]">
+                {filteredVehicles.map((v) => {
+                  const opStatus = getOperationalStatusBadge(v.operationalMissionStatus);
+                  const catBadge = getCategoryBadge(v.vehicleCategory);
+                  return (
+                    <tr 
+                      key={v.id}
+                      onClick={() => onSelectVehicle(v)}
+                      className="hover:bg-slate-50/80 dark:hover:bg-[#182337] transition-colors cursor-pointer group"
+                    >
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-mono font-bold text-slate-900 dark:text-white bg-slate-100 dark:bg-[#1c273e] px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 group-hover:border-emerald-500/50 transition-colors">
+                            {v.plate}
+                          </span>
+                          <span className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase border ${catBadge.badge}`}>
+                            {v.vehicleCategory || 'VP'}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="font-bold text-slate-900 dark:text-white group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
+                          {v.make} {v.model}
+                        </div>
+                        <span className="text-[10px] text-slate-400">
+                          Châssis: {v.chassisNumber || 'N/A'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <div className="flex items-center gap-1 text-slate-700 dark:text-slate-300 font-semibold">
+                          <Calendar className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                          Immat. {v.registrationYear || v.year}
+                        </div>
+                        <div className="text-[10px] text-slate-400 uppercase flex items-center gap-1 mt-0.5">
+                          <Fuel className="w-3 h-3 text-sky-500" />
+                          {v.fuelType === 'diesel' ? 'Gasoil' : v.fuelType === 'essence' ? 'Sans Plomb' : 'GPL'}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <span className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border inline-block ${opStatus.className}`}>
+                          {opStatus.label}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="font-semibold text-slate-900 dark:text-white flex items-center gap-1">
+                          <User className="w-3 h-3 text-slate-400" />
+                          {v.driverName || 'Non affecté'}
+                        </div>
+                        <span className="text-[10px] font-mono text-slate-400">
+                          {v.driverPhone || '—'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono font-bold text-slate-900 dark:text-white whitespace-nowrap">
+                        {v.mileage.toLocaleString('fr-DZ')} <span className="text-[10px] text-slate-400 font-normal">km</span>
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <div className="font-mono font-extrabold text-amber-600 dark:text-amber-400">
+                          {(v.totalMaintenanceCostDZD || 0).toLocaleString('fr-DZ')} <span className="text-[9px]">DA</span>
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 text-center whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center justify-center gap-1.5">
+                          <button
+                            onClick={() => onSelectVehicle(v)}
+                            className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-500/30 text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer shadow-2xs"
+                            title="Consulter le détail complet du véhicule"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>Détails</span>
+                          </button>
+                          {v.registrationDocUrl && (
+                            <button
+                              onClick={() => setPreviewCarteGrise({
+                                title: `Carte Grise Officielle — ${v.plate} (${v.make} ${v.model})`,
+                                url: v.registrationDocUrl!
+                              })}
+                              className="p-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-[#1c273e] dark:hover:bg-[#253452] text-slate-600 dark:text-slate-300 text-[10px] cursor-pointer"
+                              title="Carte grise numérisée"
+                            >
+                              <FileCheck className="w-3.5 h-3.5 text-emerald-600" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : (
+      /* 2. NIVEAU 2 : AFFICHAGE SOUS FORME DE FICHES DÉTAILLÉES (GRILLE EXISTANTE) */
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {filteredVehicles.map((v) => {
           const servicePercentage = Math.min(100, Math.round(((v.mileage - v.lastServiceKm) / (v.nextServiceKm - v.lastServiceKm)) * 100));
@@ -826,6 +1078,7 @@ export const VehiclesList: React.FC<VehiclesListProps> = ({
           );
         })}
       </div>
+      )}
 
       {/* État vide si aucun véhicule ne correspond aux filtres */}
       {filteredVehicles.length === 0 && (
@@ -904,6 +1157,125 @@ export const VehiclesList: React.FC<VehiclesListProps> = ({
               <button
                 onClick={() => setPreviewCarteGrise(null)}
                 className="px-4 py-1.5 rounded-lg bg-slate-200 dark:bg-[#1c273e] hover:bg-slate-300 text-slate-700 dark:text-slate-300 font-semibold cursor-pointer"
+              >
+                Fermer
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal d'Impression Officiel A4 Récapitulatif du Parc Automobile */}
+      {isPrintModalOpen && (
+        <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200">
+          <div className="bg-slate-900 border border-slate-700 rounded-3xl w-full max-w-4xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
+            <div className="p-4 border-b border-slate-800 bg-slate-950 flex items-center justify-between no-print">
+              <div className="flex items-center gap-2 text-xs text-slate-300">
+                <Printer className="w-4 h-4 text-emerald-400" />
+                <span className="font-bold">Aperçu avant Impression — État Synthétique du Parc Automobile</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-lg shadow-emerald-600/20 flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Printer className="w-4 h-4" />
+                  <span>Imprimer (A4) / Enregistrer PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsPrintModalOpen(false)}
+                  className="p-2 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 transition-colors cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Document Content A4 */}
+            <div className="p-8 overflow-y-auto flex-1 bg-white text-slate-900 font-sans print:p-0 print:m-0 print:shadow-none">
+              {/* En-tête officiel algérien */}
+              <div className="text-center border-b-2 border-emerald-700 pb-3 mb-5">
+                <p className="font-bold text-xs tracking-widest uppercase text-slate-700">
+                  RÉPUBLIQUE ALGÉRIENNE DÉMOCRATIQUE ET POPULAIRE
+                </p>
+                <p className="text-[10px] text-slate-500 mt-0.5">
+                  Système National de Gestion de Flotte Automobile & Mobilité • Décret Exécutif N° 04-381
+                </p>
+                <h2 className="text-lg font-black text-emerald-800 mt-2 tracking-tight uppercase">
+                  ÉTAT SYNTHÉTIQUE DU PARC AUTOMOBILE
+                </h2>
+                <div className="flex items-center justify-between text-[11px] text-slate-600 mt-2 font-medium">
+                  <span>Organisation : <strong>{userSession?.tenantName || 'Entreprise Nationale'}</strong></span>
+                  <span>Date d'édition : <strong>{new Date().toLocaleDateString('fr-DZ', { day: '2-digit', month: 'long', year: 'numeric' })}</strong></span>
+                  <span>Filtre appliqué : <strong className="text-emerald-700">{operationalStatusFilter !== 'all' ? getOperationalStatusBadge(operationalStatusFilter as any).label : statusFilter !== 'all' ? `Statut : ${statusFilter}` : 'Ensemble des Véhicules'}</strong></span>
+                </div>
+              </div>
+
+              {/* Tableau imprimable */}
+              <table className="w-full text-left text-[11px] border-collapse mb-5">
+                <thead>
+                  <tr className="bg-emerald-50 text-emerald-900 border-y-2 border-emerald-700">
+                    <th className="py-2 px-2 border border-slate-300 font-bold">N°</th>
+                    <th className="py-2 px-2 border border-slate-300 font-bold">Matricule</th>
+                    <th className="py-2 px-2 border border-slate-300 font-bold">Catégorie</th>
+                    <th className="py-2 px-2 border border-slate-300 font-bold">Marque & Modèle</th>
+                    <th className="py-2 px-2 border border-slate-300 font-bold">Année</th>
+                    <th className="py-2 px-2 border border-slate-300 font-bold">Carburant</th>
+                    <th className="py-2 px-2 border border-slate-300 font-bold">Statut Opérationnel</th>
+                    <th className="py-2 px-2 border border-slate-300 font-bold">Chauffeur Affecté</th>
+                    <th className="py-2 px-2 border border-slate-300 font-bold text-right">Odomètre (km)</th>
+                    <th className="py-2 px-2 border border-slate-300 font-bold text-right">Entretien Cumulé</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredVehicles.map((v, idx) => {
+                    const op = getOperationalStatusBadge(v.operationalMissionStatus);
+                    return (
+                      <tr key={v.id} className={idx % 2 === 1 ? 'bg-slate-50' : 'bg-white'}>
+                        <td className="py-1.5 px-2 border border-slate-200 text-center font-bold text-slate-500">{idx + 1}</td>
+                        <td className="py-1.5 px-2 border border-slate-200 font-mono font-bold text-slate-900 whitespace-nowrap">{v.plate}</td>
+                        <td className="py-1.5 px-2 border border-slate-200 font-bold text-emerald-800">{v.vehicleCategory || 'VP'}</td>
+                        <td className="py-1.5 px-2 border border-slate-200 font-semibold">{v.make} {v.model}</td>
+                        <td className="py-1.5 px-2 border border-slate-200 text-center font-mono">{v.registrationYear || v.year}</td>
+                        <td className="py-1.5 px-2 border border-slate-200 uppercase text-[10px]">{v.fuelType === 'diesel' ? 'Gasoil' : v.fuelType === 'essence' ? 'Sans Plomb' : 'GPL'}</td>
+                        <td className="py-1.5 px-2 border border-slate-200 font-medium">{op.label}</td>
+                        <td className="py-1.5 px-2 border border-slate-200">{v.driverName || 'Non affecté'}</td>
+                        <td className="py-1.5 px-2 border border-slate-200 font-mono text-right">{v.mileage.toLocaleString('fr-DZ')} km</td>
+                        <td className="py-1.5 px-2 border border-slate-200 font-mono text-right font-bold text-amber-800">{(v.totalMaintenanceCostDZD || 0).toLocaleString('fr-DZ')} DA</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+
+              {/* Récapitulatif & Totaux */}
+              <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs flex justify-between items-center mb-6">
+                <div>Total Véhicules Répertoriés : <strong className="text-emerald-800 font-bold">{filteredVehicles.length}</strong></div>
+                <div>Kilométrage Cumulé : <strong className="font-mono font-bold">{filteredVehicles.reduce((acc, v) => acc + (v.mileage || 0), 0).toLocaleString('fr-DZ')} km</strong></div>
+                <div>Entretien Cumulé Global : <strong className="font-mono font-bold text-amber-700">{filteredVehicles.reduce((acc, v) => acc + (v.totalMaintenanceCostDZD || 0), 0).toLocaleString('fr-DZ')} DA</strong></div>
+              </div>
+
+              {/* Cadre de visa / signatures */}
+              <div className="grid grid-cols-2 gap-8 pt-4 border-t-2 border-slate-300 text-xs">
+                <div className="border border-slate-300 rounded-lg p-4 h-24 flex flex-col justify-between">
+                  <span className="font-bold text-slate-700">Le Gestionnaire de Flotte (Visa & Signature) :</span>
+                  <span className="text-[10px] text-slate-400 italic">Mention "Bon pour accord"</span>
+                </div>
+                <div className="border border-slate-300 rounded-lg p-4 h-24 flex flex-col justify-between">
+                  <span className="font-bold text-slate-700">Le Contrôleur de Gestion (Visa Budgétaire) :</span>
+                  <span className="text-[10px] text-slate-400 italic">Signature & Cachet Officiel</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="p-3 bg-slate-950 border-t border-slate-800 flex items-center justify-between text-xs text-slate-400 no-print">
+              <span>Dz-Fleet AI • Conformité ANPDP & Décret 04-381</span>
+              <button
+                type="button"
+                onClick={() => setIsPrintModalOpen(false)}
+                className="px-4 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold cursor-pointer"
               >
                 Fermer
               </button>

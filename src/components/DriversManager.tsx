@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { 
   Users, 
+  User,
   Search, 
   Plus, 
   Phone, 
@@ -31,7 +32,12 @@ import {
   FileUp,
   MessageSquare,
   Eye,
-  Upload
+  Upload,
+  List,
+  LayoutGrid,
+  Printer,
+  FileSpreadsheet,
+  Download
 } from 'lucide-react';
 import { Driver, Vehicle, DriverStatus, LicenseCategory, EducationLevel, DriverComment, UserSession } from '../types.js';
 
@@ -56,6 +62,9 @@ export const DriversManager: React.FC<DriversManagerProps> = ({
   const [copiedLink, setCopiedLink] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [educationFilter, setEducationFilter] = useState<string>('all');
+  const [viewMode, setViewMode] = useState<'list' | 'cards'>('list');
+  const [selectedDriverForDetail, setSelectedDriverForDetail] = useState<Driver | null>(null);
+  const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -347,6 +356,82 @@ export const DriversManager: React.FC<DriversManagerProps> = ({
     return matchesSearch && matchesStatus && matchesCategory && matchesEducation;
   });
 
+  // Exportation au format Excel (.csv avec BOM \uFEFF et séparateur ;)
+  const handleExportDriversExcel = () => {
+    const headers = [
+      'Nom & Prenom',
+      'Age (ans)',
+      'Date de Naissance',
+      'Telephone',
+      'Email',
+      'Wilaya',
+      'Adresse Complete',
+      'Departement / Direction',
+      'Niveau d\'Instruction',
+      'Groupe Sanguin',
+      'Categories Permis',
+      'Numero Permis',
+      'Date Expiration Permis',
+      'Visite Medicale Statut',
+      'Echeance Visite Medicale',
+      'Statut Operationnel',
+      'Vehicule Assigne',
+      'Date Embauche',
+      'Contact Urgence (Nom)',
+      'Contact Urgence (Tel)',
+      'Contact Urgence (Relation)',
+      'Commentaires Archives (Nb)'
+    ];
+
+    const rows = filteredDrivers.map(d => {
+      const driverAge = calculateAge(d.birthDate);
+      const medStatus = d.medicalCheckupStatus === 'expired' ? 'Expirée' : d.medicalCheckupStatus === 'expiring_soon' ? 'À Renouveler' : 'Conforme';
+      const opStatus = d.status === 'available' ? 'Disponible' : d.status === 'on_mission' ? 'En Mission' : d.status === 'in_training' ? 'En Formation' : 'En Repos / Congé';
+      const licenseCats = d.licenseCategories.map(c => c.toUpperCase()).join(', ');
+      const commentsCount = d.comments?.length || (d.managerNotes ? 1 : 0);
+
+      return [
+        `"${d.name}"`,
+        `${driverAge !== null ? driverAge : ''}`,
+        `"${d.birthDate || ''}"`,
+        `"${d.phone}"`,
+        `"${d.email || ''}"`,
+        `"${d.wilaya}"`,
+        `"${(d.address || '').replace(/"/g, '""')}"`,
+        `"${(d.department || '').replace(/"/g, '""')}"`,
+        `"${d.educationLevel || 'Secondaire'}"`,
+        `"${d.bloodGroup || 'O+'}"`,
+        `"${licenseCats}"`,
+        `"${d.licenseNumber}"`,
+        `"${d.licenseExpiry}"`,
+        `"${medStatus}"`,
+        `"${d.medicalCheckupExpiry}"`,
+        `"${opStatus}"`,
+        `"${d.assignedVehiclePlate || 'Aucun'}"`,
+        `"${d.hiringDate || ''}"`,
+        `"${(d.emergencyContact?.name || '').replace(/"/g, '""')}"`,
+        `"${d.emergencyContact?.phone || ''}"`,
+        `"${d.emergencyContact?.relationship || ''}"`,
+        `${commentsCount}`
+      ].join(';');
+    });
+
+    const csvContent = '\uFEFF' + [headers.join(';'), ...rows].join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    const filterContext = statusFilter !== 'all' 
+      ? `_${statusFilter}` 
+      : categoryFilter !== 'all' 
+      ? `_permis_${categoryFilter}` 
+      : '';
+    link.setAttribute('download', `dzfleet_chauffeurs${filterContext}_${new Date().toISOString().slice(0, 10)}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
       {/* Header */}
@@ -472,7 +557,224 @@ export const DriversManager: React.FC<DriversManagerProps> = ({
         </div>
       </div>
 
-      {/* Drivers Grid */}
+      {/* Barre d'Action : Sélecteur de Mode d'Affichage (Niveau 1 Liste vs Niveau 2 Fiches) & Exports */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-[#121929] border border-slate-200/90 dark:border-[#222f47] rounded-2xl p-3.5 shadow-xs">
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center bg-slate-100 dark:bg-[#0c121e] p-1 rounded-xl border border-slate-200 dark:border-[#1e2a3f]">
+            <button
+              type="button"
+              onClick={() => setViewMode('list')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                viewMode === 'list'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+              title="Premier niveau d'affichage : Liste synthétique des conducteurs"
+            >
+              <List className="w-4 h-4" />
+              <span>1. Vue Liste ({filteredDrivers.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('cards')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                viewMode === 'cards'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+              title="Deuxième niveau : Fiches détaillées des chauffeurs"
+            >
+              <LayoutGrid className="w-4 h-4" />
+              <span>2. Vue Fiches</span>
+            </button>
+          </div>
+
+          <span className="text-[11px] text-slate-400 dark:text-slate-500 hidden md:inline-flex items-center gap-1 pl-2">
+            💡 Cliquez sur un chauffeur pour afficher sa fiche complète détaillée
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2 flex-wrap self-end sm:self-auto">
+          {/* Bouton Export Excel */}
+          <button
+            type="button"
+            onClick={handleExportDriversExcel}
+            className="px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700 text-xs font-bold flex items-center gap-1.5 transition-all shadow-xs cursor-pointer"
+            title="Exporter la liste filtrée au format Excel (.csv)"
+          >
+            <FileSpreadsheet className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+            <span>Exporter Excel</span>
+          </button>
+
+          {/* Bouton Imprimer */}
+          <button
+            type="button"
+            onClick={() => setIsPrintModalOpen(true)}
+            className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#1c273e] dark:hover:bg-[#253452] text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
+            title="Imprimer ou enregistrer en PDF la liste filtrée"
+          >
+            <Printer className="w-4 h-4 text-slate-500 dark:text-slate-400" />
+            <span>Imprimer la Liste</span>
+          </button>
+        </div>
+      </div>
+
+      {/* 1. NIVEAU 1 : AFFICHAGE SOUS FORME DE LISTE TABLEAU SYNTHÉTIQUE */}
+      {viewMode === 'list' ? (
+        <div className="bg-white dark:bg-[#121929] border border-slate-200/90 dark:border-[#222f47] rounded-2xl shadow-xs overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="bg-slate-50/80 dark:bg-[#0c121e] border-b border-slate-200/80 dark:border-[#1e2a3f] text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                  <th className="py-3 px-4">Chauffeur</th>
+                  <th className="py-3 px-4">Contact & Wilaya</th>
+                  <th className="py-3 px-4">Département / Direction</th>
+                  <th className="py-3 px-4">Niveau d'Instruction</th>
+                  <th className="py-3 px-4">Permis & Catégories</th>
+                  <th className="py-3 px-4">Visite Médicale</th>
+                  <th className="py-3 px-4">Statut</th>
+                  <th className="py-3 px-4">Véhicule Assigné</th>
+                  <th className="py-3 px-4 text-center">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-[#1e2a3f]">
+                {filteredDrivers.map((driver) => {
+                  const driverAge = calculateAge(driver.birthDate);
+                  const isMedicalExpired = driver.medicalCheckupStatus === 'expired';
+                  const isMedicalWarning = driver.medicalCheckupStatus === 'expiring_soon';
+                  return (
+                    <tr
+                      key={driver.id}
+                      onClick={() => setSelectedDriverForDetail(driver)}
+                      className="hover:bg-slate-50/80 dark:hover:bg-[#182337] transition-colors cursor-pointer group"
+                    >
+                      <td className="py-3 px-4">
+                        <div className="flex items-center gap-2.5">
+                          {driver.photo || driver.avatar ? (
+                            <img
+                              src={driver.photo || driver.avatar}
+                              alt={driver.name}
+                              className="w-9 h-9 rounded-xl object-cover border border-emerald-500/40 shadow-xs shrink-0"
+                            />
+                          ) : (
+                            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white font-bold text-xs flex items-center justify-center shadow-xs shrink-0">
+                              {driver.name.split(' ').map(n => n[0]).join('').slice(0, 2)}
+                            </div>
+                          )}
+                          <div>
+                            <div className="font-bold text-slate-900 dark:text-white group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors flex items-center gap-1.5">
+                              <span>{driver.name}</span>
+                              {driverAge !== null && (
+                                <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300">
+                                  {driverAge} ans
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-[10px] text-slate-400">
+                              Groupe : <strong className="text-slate-600 dark:text-slate-300">{driver.bloodGroup || 'O+'}</strong>
+                            </span>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <div className="font-mono font-medium text-slate-800 dark:text-slate-200 flex items-center gap-1">
+                          <Phone className="w-3 h-3 text-emerald-600" />
+                          {driver.phone}
+                        </div>
+                        <div className="text-[10px] text-slate-400 flex items-center gap-1 mt-0.5">
+                          <MapPin className="w-3 h-3 text-rose-500" />
+                          {driver.wilaya}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <span className="text-slate-700 dark:text-slate-300 font-medium">
+                          {driver.department}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <span className="px-2 py-0.5 rounded-lg text-[10px] font-bold bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300 border border-indigo-200">
+                          {driver.educationLevel || 'Secondaire'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <div className="flex items-center gap-1 flex-wrap">
+                          {driver.licenseCategories.map(cat => (
+                            <span key={cat} className="px-1.5 py-0.2 rounded bg-amber-50 border border-amber-200 text-amber-800 dark:bg-[#1f1a14] dark:border-amber-500/30 text-[10px] font-bold dark:text-amber-300">
+                              {cat.toUpperCase()}
+                            </span>
+                          ))}
+                        </div>
+                        <span className="text-[10px] font-mono text-slate-400 block mt-0.5">
+                          N° {driver.licenseNumber}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-extrabold uppercase ${
+                          isMedicalExpired
+                            ? 'bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300'
+                            : isMedicalWarning
+                            ? 'bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300'
+                            : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300'
+                        }`}>
+                          {isMedicalExpired ? 'Expirée' : isMedicalWarning ? 'À Renouveler' : 'Conforme'}
+                        </span>
+                        <span className="text-[10px] text-slate-400 block mt-0.5">
+                          {driver.medicalCheckupExpiry}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase border ${
+                          driver.status === 'available'
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/20 dark:text-emerald-300'
+                            : driver.status === 'on_mission'
+                            ? 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-500/20 dark:text-sky-300 animate-pulse'
+                            : driver.status === 'in_training'
+                            ? 'bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-500/20 dark:text-purple-300'
+                            : 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/20 dark:text-amber-300'
+                        }`}>
+                          {driver.status === 'available' ? 'Disponible' :
+                           driver.status === 'on_mission' ? 'En Mission' :
+                           driver.status === 'in_training' ? 'En Formation' : 'En Repos / Congé'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <span className="font-mono font-bold text-sky-700 bg-sky-50 dark:text-sky-300 dark:bg-sky-950/40 px-2 py-0.5 rounded border border-sky-200 dark:border-sky-800/60 text-[11px]">
+                          {driver.assignedVehiclePlate || 'Aucun'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-center whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center justify-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedDriverForDetail(driver)}
+                            className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-500/30 text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer shadow-2xs"
+                            title="Voir la fiche détaillée complète du chauffeur"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>Détails</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setQrDriver(driver);
+                              setCopiedLink(false);
+                            }}
+                            className="p-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-[#1c273e] dark:hover:bg-[#253452] text-slate-600 dark:text-slate-300 cursor-pointer"
+                            title="QR Code Chauffeur"
+                          >
+                            <QrCode className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : (
+      /* 2. NIVEAU 2 : AFFICHAGE SOUS FORME DE FICHES DÉTAILLÉES (GRILLE EXISTANTE) */
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {filteredDrivers.map((driver) => {
           const isMedicalExpired = driver.medicalCheckupStatus === 'expired';
@@ -793,6 +1095,7 @@ export const DriversManager: React.FC<DriversManagerProps> = ({
           );
         })}
       </div>
+      )}
 
       {/* Driver Add / Edit Modal */}
       {isModalOpen && (
@@ -1578,6 +1881,397 @@ export const DriversManager: React.FC<DriversManagerProps> = ({
             >
               Fermer
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Détail Complet du Chauffeur (Niveau 2) */}
+      {selectedDriverForDetail && (
+        <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200">
+          <div className="bg-white dark:bg-[#121929] border border-slate-200 dark:border-[#222f47] rounded-3xl w-full max-w-3xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
+            {/* Header Modal */}
+            <div className="p-5 border-b border-slate-100 dark:border-[#1e2a3f] bg-slate-50/80 dark:bg-[#0c121e] flex items-center justify-between">
+              <div className="flex items-center gap-3.5">
+                {selectedDriverForDetail.photo || selectedDriverForDetail.avatar ? (
+                  <img
+                    src={selectedDriverForDetail.photo || selectedDriverForDetail.avatar}
+                    alt={selectedDriverForDetail.name}
+                    className="w-14 h-14 rounded-2xl object-cover border-2 border-emerald-500 shadow-md cursor-pointer hover:scale-105 transition-transform"
+                    onClick={() => setPreviewDoc({ title: `Photo d'identité : ${selectedDriverForDetail.name}`, url: (selectedDriverForDetail.photo || selectedDriverForDetail.avatar)! })}
+                    title="Cliquer pour agrandir la photo"
+                  />
+                ) : (
+                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white font-black text-xl flex items-center justify-center shadow-md">
+                    {selectedDriverForDetail.name.split(' ').map(n => n[0]).join('').slice(0, 2)}
+                  </div>
+                )}
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight">
+                      {selectedDriverForDetail.name}
+                    </h3>
+                    {calculateAge(selectedDriverForDetail.birthDate) !== null && (
+                      <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300">
+                        {calculateAge(selectedDriverForDetail.birthDate)} ans
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-1.5">
+                    <Building2 className="w-3.5 h-3.5 text-slate-400" />
+                    <span>{selectedDriverForDetail.department}</span>
+                    <span>•</span>
+                    <MapPin className="w-3.5 h-3.5 text-rose-500" />
+                    <span>{selectedDriverForDetail.wilaya}</span>
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <span className={`px-3 py-1 rounded-full text-xs font-black uppercase border ${
+                  selectedDriverForDetail.status === 'available'
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/20 dark:text-emerald-300'
+                    : selectedDriverForDetail.status === 'on_mission'
+                    ? 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-500/20 dark:text-sky-300'
+                    : 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/20 dark:text-amber-300'
+                }`}>
+                  {selectedDriverForDetail.status === 'available' ? 'Disponible' : selectedDriverForDetail.status === 'on_mission' ? 'En Mission' : 'En Repos / Congé'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedDriverForDetail(null)}
+                  className="p-2 text-slate-400 hover:text-slate-700 dark:hover:text-white rounded-xl hover:bg-slate-100 dark:hover:bg-[#1c273e] transition-colors cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Modal Body */}
+            <div className="p-6 overflow-y-auto flex-1 space-y-5 text-xs text-slate-800 dark:text-slate-200">
+              {/* Grille Informations Personnelles & Professionnelles */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* Bloc 1 : État Civil & Coordonnées */}
+                <div className="p-4 rounded-2xl bg-slate-50 dark:bg-[#0c121e] border border-slate-200 dark:border-[#1e2a3f] space-y-3">
+                  <h4 className="font-bold text-slate-900 dark:text-white uppercase tracking-wider text-[11px] flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400">
+                    <User className="w-4 h-4" />
+                    État Civil & Coordonnées
+                  </h4>
+
+                  <div className="space-y-2">
+                    <div className="flex justify-between items-center py-1 border-b border-slate-200/60 dark:border-slate-800">
+                      <span className="text-slate-500 dark:text-slate-400">Date de Naissance :</span>
+                      <strong className="font-mono text-slate-900 dark:text-white">{selectedDriverForDetail.birthDate || 'Non renseignée'}</strong>
+                    </div>
+
+                    <div className="flex justify-between items-center py-1 border-b border-slate-200/60 dark:border-slate-800">
+                      <span className="text-slate-500 dark:text-slate-400">Niveau d'Instruction :</span>
+                      <span className="px-2 py-0.5 rounded font-bold bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300 border border-indigo-200">
+                        {selectedDriverForDetail.educationLevel || 'Secondaire'}
+                      </span>
+                    </div>
+
+                    <div className="flex justify-between items-center py-1 border-b border-slate-200/60 dark:border-slate-800">
+                      <span className="text-slate-500 dark:text-slate-400">Groupe Sanguin :</span>
+                      <strong className="text-rose-600 font-bold">{selectedDriverForDetail.bloodGroup || 'O+'}</strong>
+                    </div>
+
+                    <div className="flex justify-between items-center py-1 border-b border-slate-200/60 dark:border-slate-800">
+                      <span className="text-slate-500 dark:text-slate-400">Téléphone Portable :</span>
+                      <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400">{selectedDriverForDetail.phone}</span>
+                    </div>
+
+                    <div className="flex justify-between items-center py-1 border-b border-slate-200/60 dark:border-slate-800">
+                      <span className="text-slate-500 dark:text-slate-400">Email :</span>
+                      <span className="font-mono text-slate-700 dark:text-slate-300">{selectedDriverForDetail.email || 'N/A'}</span>
+                    </div>
+
+                    <div className="pt-1">
+                      <span className="text-slate-500 dark:text-slate-400 block text-[10px]">Adresse de Résidence :</span>
+                      <span className="font-medium text-slate-800 dark:text-slate-200">{selectedDriverForDetail.address || 'Non renseignée'}</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Bloc 2 : Titres de Conduite & Affectation */}
+                <div className="p-4 rounded-2xl bg-slate-50 dark:bg-[#0c121e] border border-slate-200 dark:border-[#1e2a3f] space-y-3">
+                  <h4 className="font-bold text-slate-900 dark:text-white uppercase tracking-wider text-[11px] flex items-center gap-1.5 text-sky-700 dark:text-sky-400">
+                    <Award className="w-4 h-4" />
+                    Permis & Véhicule Affecté
+                  </h4>
+
+                  <div className="space-y-2">
+                    <div className="flex justify-between items-center py-1 border-b border-slate-200/60 dark:border-slate-800">
+                      <span className="text-slate-500 dark:text-slate-400">Numéro de Permis :</span>
+                      <strong className="font-mono text-slate-900 dark:text-white">{selectedDriverForDetail.licenseNumber}</strong>
+                    </div>
+
+                    <div className="flex justify-between items-center py-1 border-b border-slate-200/60 dark:border-slate-800">
+                      <span className="text-slate-500 dark:text-slate-400">Validité Permis :</span>
+                      <span className="text-slate-700 dark:text-slate-300 font-mono">Exp : {selectedDriverForDetail.licenseExpiry}</span>
+                    </div>
+
+                    <div className="py-1 border-b border-slate-200/60 dark:border-slate-800">
+                      <span className="text-slate-500 dark:text-slate-400 block mb-1">Catégories Habilitées :</span>
+                      <div className="flex flex-wrap gap-1">
+                        {selectedDriverForDetail.licenseCategories.map(cat => (
+                          <span key={cat} className="px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 dark:bg-[#1f1a14] dark:border-amber-500/30 text-xs font-bold dark:text-amber-300">
+                            Catégorie {cat.toUpperCase()}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex justify-between items-center py-1 border-b border-slate-200/60 dark:border-slate-800">
+                      <span className="text-slate-500 dark:text-slate-400">Visite Médicale :</span>
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                        selectedDriverForDetail.medicalCheckupStatus === 'expired'
+                          ? 'bg-rose-100 text-rose-700'
+                          : selectedDriverForDetail.medicalCheckupStatus === 'expiring_soon'
+                          ? 'bg-amber-100 text-amber-700'
+                          : 'bg-emerald-100 text-emerald-800'
+                      }`}>
+                        {selectedDriverForDetail.medicalCheckupStatus === 'expired' ? 'Expirée' : selectedDriverForDetail.medicalCheckupStatus === 'expiring_soon' ? 'À Renouveler' : 'Conforme'} ({selectedDriverForDetail.medicalCheckupExpiry})
+                      </span>
+                    </div>
+
+                    <div className="flex justify-between items-center pt-1">
+                      <span className="text-slate-500 dark:text-slate-400">Véhicule Assigné :</span>
+                      <span className="font-mono font-bold text-sky-700 bg-sky-50 dark:text-sky-300 dark:bg-sky-950/40 px-2.5 py-0.5 rounded border border-sky-200">
+                        {selectedDriverForDetail.assignedVehiclePlate || 'Aucun'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Document Numérisé du Permis de Conduire */}
+              <div className="p-4 rounded-2xl bg-sky-50/40 dark:bg-[#0c121e] border border-sky-200/60 dark:border-[#1e2a3f] flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <FileCheck className="w-6 h-6 text-sky-600 dark:text-sky-400" />
+                  <div>
+                    <h5 className="font-bold text-slate-900 dark:text-white">Permis de Conduire Numérisé</h5>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">Document officiel conforme au Ministère des Transports</p>
+                  </div>
+                </div>
+
+                {selectedDriverForDetail.licenseDocument ? (
+                  <button
+                    type="button"
+                    onClick={() => setPreviewDoc({ title: `Permis Numérisé — ${selectedDriverForDetail.name}`, url: selectedDriverForDetail.licenseDocument! })}
+                    className="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs flex items-center gap-1.5 shadow-xs cursor-pointer"
+                  >
+                    <Eye className="w-4 h-4" />
+                    <span>Consulter le Permis</span>
+                  </button>
+                ) : (
+                  <span className="text-slate-400 italic text-xs">Document non scanné</span>
+                )}
+              </div>
+
+              {/* Commentaires & Observations Archivées */}
+              <div className="p-4 rounded-2xl bg-amber-50/40 dark:bg-[#0c121e] border border-amber-200/60 dark:border-[#1e2a3f] space-y-3">
+                <div className="flex items-center justify-between">
+                  <h4 className="font-bold text-slate-900 dark:text-white uppercase tracking-wider text-[11px] flex items-center gap-1.5 text-amber-700 dark:text-amber-400">
+                    <MessageSquare className="w-4 h-4" />
+                    Historique des Observations & Commentaires Archivés ({selectedDriverForDetail.comments?.length || (selectedDriverForDetail.managerNotes ? 1 : 0)})
+                  </h4>
+                  {userSession?.role === 'fleet_manager' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQuickCommentDriver(selectedDriverForDetail);
+                        setQuickCommentText('');
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-400 border border-amber-500/30 text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Ajouter Note</span>
+                    </button>
+                  )}
+                </div>
+
+                {selectedDriverForDetail.comments && selectedDriverForDetail.comments.length > 0 ? (
+                  <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                    {selectedDriverForDetail.comments.map((c) => (
+                      <div key={c.id} className="p-3 rounded-xl bg-white dark:bg-[#121929] border border-amber-200 dark:border-amber-800/40 text-xs shadow-2xs space-y-1">
+                        <div className="flex justify-between items-center text-[10px] text-slate-500">
+                          <span className="font-bold text-amber-700 dark:text-amber-400 flex items-center gap-1">
+                            <Clock className="w-3 h-3" />
+                            {formatCommentDateTime(c.date)}
+                          </span>
+                          {c.author && <span className="font-medium text-slate-400">{c.author}</span>}
+                        </div>
+                        <p className="italic text-slate-800 dark:text-slate-200">"{c.text}"</p>
+                      </div>
+                    ))}
+                  </div>
+                ) : selectedDriverForDetail.managerNotes ? (
+                  <div className="p-3 rounded-xl bg-white dark:bg-[#121929] border border-amber-200 dark:border-amber-800/40 text-xs shadow-2xs">
+                    <p className="italic text-slate-800 dark:text-slate-200">"{selectedDriverForDetail.managerNotes}"</p>
+                  </div>
+                ) : (
+                  <p className="text-slate-400 italic">Aucune observation enregistrée pour ce conducteur.</p>
+                )}
+              </div>
+            </div>
+
+            {/* Modal Footer */}
+            <div className="p-4 bg-slate-50 dark:bg-[#0c121e] border-t border-slate-100 dark:border-[#1e2a3f] flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQrDriver(selectedDriverForDetail);
+                    setCopiedLink(false);
+                  }}
+                  className="px-3.5 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 dark:bg-sky-600/20 dark:text-sky-300 dark:border-sky-500/40 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <QrCode className="w-3.5 h-3.5" />
+                  <span>QR Chauffeur</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    try { localStorage.setItem('dz_fleet_authenticated_driver_id', selectedDriverForDetail.id); } catch {}
+                    setSelectedDriverForDetail(null);
+                    onNavigateTab('pwa_driver');
+                  }}
+                  className="px-3.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 dark:bg-emerald-600/20 dark:text-emerald-300 dark:border-emerald-500/40 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Phone className="w-3.5 h-3.5" />
+                  <span>Ouvrir PWA</span>
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setSelectedDriverForDetail(null)}
+                className="px-4 py-2 rounded-xl bg-slate-200 dark:bg-[#1c273e] hover:bg-slate-300 text-slate-700 dark:text-slate-300 font-bold cursor-pointer"
+              >
+                Fermer
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal d'Impression Officiel A4 Récapitulatif des Chauffeurs */}
+      {isPrintModalOpen && (
+        <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200">
+          <div className="bg-slate-900 border border-slate-700 rounded-3xl w-full max-w-4xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
+            <div className="p-4 border-b border-slate-800 bg-slate-950 flex items-center justify-between no-print">
+              <div className="flex items-center gap-2 text-xs text-slate-300">
+                <Printer className="w-4 h-4 text-emerald-400" />
+                <span className="font-bold">Aperçu avant Impression — État Synthétique du Personnel de Conduite</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-lg shadow-emerald-600/20 flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Printer className="w-4 h-4" />
+                  <span>Imprimer (A4) / Enregistrer PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsPrintModalOpen(false)}
+                  className="p-2 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 transition-colors cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Document Content A4 */}
+            <div className="p-8 overflow-y-auto flex-1 bg-white text-slate-900 font-sans print:p-0 print:m-0 print:shadow-none">
+              {/* En-tête officiel algérien */}
+              <div className="text-center border-b-2 border-emerald-700 pb-3 mb-5">
+                <p className="font-bold text-xs tracking-widest uppercase text-slate-700">
+                  RÉPUBLIQUE ALGÉRIENNE DÉMOCRATIQUE ET POPULAIRE
+                </p>
+                <p className="text-[10px] text-slate-500 mt-0.5">
+                  Direction des Ressources Humaines & Moyens Généraux • Décret Exécutif N° 04-381
+                </p>
+                <h2 className="text-lg font-black text-emerald-800 mt-2 tracking-tight uppercase">
+                  ÉTAT SYNTHÉTIQUE DU PERSONNEL DE CONDUITE (CHAUFFEURS)
+                </h2>
+                <div className="flex items-center justify-between text-[11px] text-slate-600 mt-2 font-medium">
+                  <span>Organisation : <strong>{userSession?.tenantName || 'Entreprise Nationale'}</strong></span>
+                  <span>Date d'édition : <strong>{new Date().toLocaleDateString('fr-DZ', { day: '2-digit', month: 'long', year: 'numeric' })}</strong></span>
+                  <span>Filtre appliqué : <strong className="text-emerald-700">{statusFilter !== 'all' ? (statusFilter === 'available' ? 'Chauffeurs Disponibles' : statusFilter === 'on_mission' ? 'Chauffeurs en Mission' : 'En Repos / Congé') : 'Ensemble des Chauffeurs'}</strong></span>
+                </div>
+              </div>
+
+              {/* Tableau imprimable */}
+              <table className="w-full text-left text-[11px] border-collapse mb-5">
+                <thead>
+                  <tr className="bg-emerald-50 text-emerald-900 border-y-2 border-emerald-700">
+                    <th className="py-2 px-2 border border-slate-300 font-bold">N°</th>
+                    <th className="py-2 px-2 border border-slate-300 font-bold">Nom & Prénom</th>
+                    <th className="py-2 px-2 border border-slate-300 font-bold">Âge</th>
+                    <th className="py-2 px-2 border border-slate-300 font-bold">Téléphone</th>
+                    <th className="py-2 px-2 border border-slate-300 font-bold">Wilaya</th>
+                    <th className="py-2 px-2 border border-slate-300 font-bold">Niveau Instruction</th>
+                    <th className="py-2 px-2 border border-slate-300 font-bold">Permis</th>
+                    <th className="py-2 px-2 border border-slate-300 font-bold">Visite Médicale</th>
+                    <th className="py-2 px-2 border border-slate-300 font-bold">Statut</th>
+                    <th className="py-2 px-2 border border-slate-300 font-bold">Véhicule Assigné</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredDrivers.map((d, idx) => {
+                    const age = calculateAge(d.birthDate);
+                    const op = d.status === 'available' ? 'Disponible' : d.status === 'on_mission' ? 'En Mission' : 'En Repos';
+                    return (
+                      <tr key={d.id} className={idx % 2 === 1 ? 'bg-slate-50' : 'bg-white'}>
+                        <td className="py-1.5 px-2 border border-slate-200 text-center font-bold text-slate-500">{idx + 1}</td>
+                        <td className="py-1.5 px-2 border border-slate-200 font-bold text-slate-900">{d.name}</td>
+                        <td className="py-1.5 px-2 border border-slate-200 text-center">{age !== null ? `${age} ans` : '—'}</td>
+                        <td className="py-1.5 px-2 border border-slate-200 font-mono">{d.phone}</td>
+                        <td className="py-1.5 px-2 border border-slate-200">{d.wilaya}</td>
+                        <td className="py-1.5 px-2 border border-slate-200 font-medium text-indigo-800">{d.educationLevel || 'Secondaire'}</td>
+                        <td className="py-1.5 px-2 border border-slate-200 font-bold text-amber-800">{d.licenseCategories.join(', ')}</td>
+                        <td className="py-1.5 px-2 border border-slate-200 font-semibold">{d.medicalCheckupStatus === 'valid' ? 'Conforme' : 'À Renouveler'}</td>
+                        <td className="py-1.5 px-2 border border-slate-200 font-bold">{op}</td>
+                        <td className="py-1.5 px-2 border border-slate-200 font-mono font-bold text-sky-800">{d.assignedVehiclePlate || 'Aucun'}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+
+              {/* Récapitulatif */}
+              <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs flex justify-between items-center mb-6">
+                <div>Total Chauffeurs Répertoriés : <strong className="text-emerald-800 font-bold">{filteredDrivers.length}</strong></div>
+                <div>Disponibles : <strong className="font-bold text-emerald-700">{filteredDrivers.filter(d => d.status === 'available').length}</strong></div>
+                <div>En Mission Active : <strong className="font-bold text-sky-700">{filteredDrivers.filter(d => d.status === 'on_mission').length}</strong></div>
+                <div>En Repos / Congé : <strong className="font-bold text-amber-700">{filteredDrivers.filter(d => d.status === 'on_leave').length}</strong></div>
+              </div>
+
+              {/* Cadre de signatures */}
+              <div className="grid grid-cols-2 gap-8 pt-4 border-t-2 border-slate-300 text-xs">
+                <div className="border border-slate-300 rounded-lg p-4 h-24 flex flex-col justify-between">
+                  <span className="font-bold text-slate-700">Le Responsable des Ressources Humaines (Visa) :</span>
+                  <span className="text-[10px] text-slate-400 italic">Signature & Cachet</span>
+                </div>
+                <div className="border border-slate-300 rounded-lg p-4 h-24 flex flex-col justify-between">
+                  <span className="font-bold text-slate-700">Le Chef de Flotte Automobile (Affectations) :</span>
+                  <span className="text-[10px] text-slate-400 italic">Mention "Vu et Approuvé"</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="p-3 bg-slate-950 border-t border-slate-800 flex items-center justify-between text-xs text-slate-400 no-print">
+              <span>Dz-Fleet AI • Conformité ANPDP & Décret 04-381</span>
+              <button
+                type="button"
+                onClick={() => setIsPrintModalOpen(false)}
+                className="px-4 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold cursor-pointer"
+              >
+                Fermer
+              </button>
+            </div>
           </div>
         </div>
       )}
