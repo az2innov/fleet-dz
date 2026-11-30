@@ -1,3 +1,5 @@
+import fs from 'fs';
+import path from 'path';
 import { 
   Tenant,
   TenantUser,
@@ -273,6 +275,8 @@ export function validateStrongPassword(password: string): { valid: boolean; erro
 
 export class FleetDatabase {
 
+  private storageFilePath: string = path.join(process.cwd(), 'data', 'fleet_persistent_store.json');
+
   private tenants: Tenant[] = [
     {
       id: 'tenant-sonatrach',
@@ -393,6 +397,46 @@ export class FleetDatabase {
       maintenanceLandline: '+213 23 85 40 22',
       maintenanceMobile: '+213 661 33 55 77',
       maintenanceEmail: 'maintenance.centrale@cosider-dz.com',
+    },
+    {
+      id: 'tenant-edeval',
+      tenantCode: 'EDEVAL-005',
+      name: 'Edeval (Espaces Verts Alger)',
+      slug: 'edeval',
+      companyType: 'Aménagement & Espaces Verts Urbains (Alger)',
+      wilaya: '16 - Alger',
+      nif: '000516008912345',
+      nis: '000516008912345001',
+      rc: '16/00-0589123D05',
+      address: 'Boulevard Colonel Bougara, El Biar, 16030 Alger',
+      phone: '+213 21 92 10 20',
+      email: 'contact@edeval-dz.com',
+      brandColor: '#10b981',
+      plan: 'enterprise',
+      status: 'active',
+      createdAt: '2026-11-30T14:44:54.582Z',
+
+      // Gestionnaire du Parc
+      fleetManagerName: 'Responsable du Parc Automobile',
+      fleetManagerLandline: '+213 21 92 10 30',
+      fleetManagerMobile: '+213 555 08 71 28',
+      fleetManagerEmail: 'edeval.mgx@gmail.com',
+
+      // Assurance Flotte
+      insuranceName: 'CAAR (Compagnie Algérienne d\'Assurance et de Réassurance)',
+      insuranceAddress: 'Agence Alger Centre, Didouche Mourad, Alger',
+      insurancePhone: '+213 21 74 12 00',
+      insuranceContactName: 'Mohamed Brahimi (Gestionnaire Grands Comptes)',
+      insurancePolicyNumber: 'CAAR-FLOTTE-EDEVAL-2026/012',
+      insuranceDeclarationMethod: 'mixte',
+
+      // Service Maintenance
+      maintenanceType: 'mixte',
+      maintenanceAddress: 'Ateliers Techniques Edeval, Oued Koriche, Alger',
+      maintenanceLeadName: 'Atelier Maintenance Edeval',
+      maintenanceLandline: '+213 21 92 10 25',
+      maintenanceMobile: '+213 555 08 71 29',
+      maintenanceEmail: 'maintenance@edeval-dz.com',
     }
   ];
 
@@ -641,6 +685,22 @@ export class FleetDatabase {
       hasCustomPassword: true,
       status: 'active',
       createdAt: '2024-02-10T08:00:00Z',
+    },
+    // 5. Tenant: Edeval
+    {
+      id: 'usr-ede-respparc',
+      tenantId: 'tenant-edeval',
+      email: 'edeval.mgx@gmail.com',
+      name: 'Responsable du Parc Automobile',
+      role: 'fleet_manager',
+      department: 'Direction des Moyens Généraux & Exploitation Flotte',
+      phone: '+213 555 08 71 28',
+      mobilePhone: '+213 555 08 71 28',
+      landlinePhone: '+213 21 92 10 30',
+      passwordHash: 'Algeria2026!',
+      hasCustomPassword: false,
+      status: 'active',
+      createdAt: '2026-11-30T14:48:00.000Z',
     },
   ];
 
@@ -3386,6 +3446,56 @@ export class FleetDatabase {
 
   // ===================== TENANTS CRUD & BACKUP / RESTORE =====================
 
+  constructor() {
+    this.loadDynamicState();
+  }
+
+  private loadDynamicState() {
+    try {
+      if (fs.existsSync(this.storageFilePath)) {
+        const raw = fs.readFileSync(this.storageFilePath, 'utf8');
+        const data = JSON.parse(raw);
+        if (data.tenants && Array.isArray(data.tenants)) {
+          for (const t of data.tenants) {
+            const existingIdx = this.tenants.findIndex(existing => existing.id === t.id);
+            if (existingIdx !== -1) {
+              this.tenants[existingIdx] = t;
+            } else {
+              this.tenants.push(t);
+            }
+          }
+        }
+        if (data.tenantUsers && Array.isArray(data.tenantUsers)) {
+          for (const u of data.tenantUsers) {
+            const existingIdx = this.tenantUsers.findIndex(existing => existing.id === u.id || existing.email === u.email);
+            if (existingIdx !== -1) {
+              this.tenantUsers[existingIdx] = u;
+            } else {
+              this.tenantUsers.push(u);
+            }
+          }
+        }
+      }
+    } catch (err) {
+      console.warn('[FleetDatabase] Impossible de charger persistent_store:', err);
+    }
+  }
+
+  private saveDynamicState() {
+    try {
+      const dataDir = path.dirname(this.storageFilePath);
+      if (!fs.existsSync(dataDir)) {
+        fs.mkdirSync(dataDir, { recursive: true });
+      }
+      fs.writeFileSync(this.storageFilePath, JSON.stringify({
+        tenants: this.tenants,
+        tenantUsers: this.tenantUsers,
+      }, null, 2), 'utf8');
+    } catch (err) {
+      console.warn('[FleetDatabase] Impossible de sauvegarder persistent_store:', err);
+    }
+  }
+
   getTenants(): Tenant[] {
     return this.tenants;
   }
@@ -3411,6 +3521,7 @@ export class FleetDatabase {
 
   addTenant(tenant: Tenant): Tenant {
     this.tenants.push(tenant);
+    this.saveDynamicState();
     return tenant;
   }
 
@@ -3418,6 +3529,7 @@ export class FleetDatabase {
     const idx = this.tenants.findIndex(t => t.id === id);
     if (idx === -1) return undefined;
     this.tenants[idx] = { ...this.tenants[idx], ...updates };
+    this.saveDynamicState();
     return this.tenants[idx];
   }
 
@@ -3440,6 +3552,7 @@ export class FleetDatabase {
     this.activityLogs = this.activityLogs.filter(l => l.tenantId !== id);
     this.tenantUsers = this.tenantUsers.filter(u => u.tenantId !== id);
     this.storedBackups = this.storedBackups.filter(b => b.tenantId !== id);
+    this.saveDynamicState();
     return true;
   }
 
@@ -3626,6 +3739,7 @@ export class FleetDatabase {
       passwordResetExpires: new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString(),
     };
     this.tenantUsers.push(newUser);
+    this.saveDynamicState();
     return newUser;
   }
 
@@ -3633,6 +3747,7 @@ export class FleetDatabase {
     const idx = this.tenantUsers.findIndex(u => u.id === id);
     if (idx === -1) return undefined;
     this.tenantUsers[idx] = { ...this.tenantUsers[idx], ...updates };
+    this.saveDynamicState();
     return this.tenantUsers[idx];
   }
 
@@ -3640,6 +3755,7 @@ export class FleetDatabase {
     const idx = this.tenantUsers.findIndex(u => u.id === id);
     if (idx === -1) return false;
     this.tenantUsers.splice(idx, 1);
+    this.saveDynamicState();
     return true;
   }
 
@@ -3651,6 +3767,7 @@ export class FleetDatabase {
     user.passwordResetExpires = new Date(Date.now() + 48 * 3600 * 1000).toISOString();
     user.status = 'pending_password';
     user.hasCustomPassword = false;
+    this.saveDynamicState();
     return { resetToken, user };
   }
 
@@ -3675,6 +3792,7 @@ export class FleetDatabase {
     user.status = 'active';
     user.passwordResetToken = undefined;
     user.passwordResetExpires = undefined;
+    this.saveDynamicState();
     return user;
   }
 
