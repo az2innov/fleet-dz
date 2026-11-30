@@ -6,6 +6,78 @@ export interface EmailPayload {
 }
 
 export async function sendNotificationEmail(payload: EmailPayload): Promise<{ success: boolean; messageId?: string; error?: string }> {
+  const resendApiKey = process.env.RESEND_API_KEY ? process.env.RESEND_API_KEY.trim() : undefined;
+  const brevoApiKey = process.env.BREVO_API_KEY ? process.env.BREVO_API_KEY.trim() : undefined;
+
+  // 1. PRIORITÉ 1 : API HTTPS (Port 443) via Resend
+  // Recommandé pour Render Free Tier car les ports SMTP (25, 465, 587) sont bloqués par le pare-feu de Render
+  if (resendApiKey) {
+    console.log(`[Email Service] Envoi via API HTTPS Resend (Port 443) vers ${payload.to} | Sujet: "${payload.subject}"`);
+    try {
+      const from = process.env.RESEND_FROM ? process.env.RESEND_FROM.trim() : 'Dz-Fleet AI <onboarding@resend.dev>';
+      const resp = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${resendApiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from,
+          to: [payload.to],
+          subject: payload.subject,
+          html: payload.html,
+          text: payload.text || payload.html.replace(/<[^>]*>/g, ''),
+        }),
+      });
+
+      const data = await resp.json();
+      if (!resp.ok) {
+        throw new Error(data.message || JSON.stringify(data));
+      }
+
+      console.log(`[Email Service] Email délivré avec succès via Resend API (ID: ${data.id}) vers ${payload.to}`);
+      return { success: true, messageId: data.id };
+    } catch (err: any) {
+      console.error(`[Email Service] Erreur API Resend vers ${payload.to} :`, err.message);
+      return { success: false, error: err.message };
+    }
+  }
+
+  // 2. PRIORITÉ 2 : API HTTPS (Port 443) via Brevo
+  if (brevoApiKey) {
+    console.log(`[Email Service] Envoi via API HTTPS Brevo (Port 443) vers ${payload.to} | Sujet: "${payload.subject}"`);
+    try {
+      const senderName = process.env.BREVO_SENDER_NAME ? process.env.BREVO_SENDER_NAME.trim() : 'Dz-Fleet AI';
+      const senderEmail = process.env.BREVO_SENDER_EMAIL ? process.env.BREVO_SENDER_EMAIL.trim() : 'dzfleetai@gmail.com';
+      const resp = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+          'api-key': brevoApiKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          sender: { name: senderName, email: senderEmail },
+          to: [{ email: payload.to }],
+          subject: payload.subject,
+          htmlContent: payload.html,
+        }),
+      });
+
+      const data = await resp.json();
+      if (!resp.ok) {
+        throw new Error(data.message || JSON.stringify(data));
+      }
+
+      console.log(`[Email Service] Email délivré avec succès via Brevo API (ID: ${data.messageId}) vers ${payload.to}`);
+      return { success: true, messageId: data.messageId };
+    } catch (err: any) {
+      console.error(`[Email Service] Erreur API Brevo vers ${payload.to} :`, err.message);
+      return { success: false, error: err.message };
+    }
+  }
+
+  // 3. PRIORITÉ 3 : SMTP Standard (Nodemailer - Port 465 / 587 / 2525)
+  // Idéal en local ou sur un serveur VPS / plan payant Render avec ports SMTP ouverts
   const host = (process.env.SMTP_HOST || 'sandbox.smtp.mailtrap.io').trim();
   const port = Number(process.env.SMTP_PORT) || 2525;
   const user = process.env.SMTP_USER ? process.env.SMTP_USER.trim() : undefined;
@@ -18,7 +90,7 @@ export async function sendNotificationEmail(payload: EmailPayload): Promise<{ su
     from = from.slice(1, -1).trim();
   }
 
-  console.log(`[Email Service] Préparation d'envoi vers ${payload.to} | Sujet: "${payload.subject}" | SMTP: ${host}:${port} | User: ${user || 'non défini'}`);
+  console.log(`[Email Service] Préparation d'envoi SMTP vers ${payload.to} | Sujet: "${payload.subject}" | SMTP: ${host}:${port} | User: ${user || 'non défini'}`);
 
   if (!user || !pass) {
     console.log('[Email Service] Identifiants SMTP non définis. Simulation de l\'envoi (succès virtuel pour Dev) :');
@@ -40,18 +112,18 @@ export async function sendNotificationEmail(payload: EmailPayload): Promise<{ su
       ? {
           service: 'gmail',
           auth: { user, pass },
-          connectionTimeout: 15000,
-          greetingTimeout: 15000,
-          socketTimeout: 20000,
+          connectionTimeout: 10000,
+          greetingTimeout: 10000,
+          socketTimeout: 12000,
         }
       : {
           host,
           port,
           secure: process.env.SMTP_SECURE === 'true' || port === 465,
           auth: { user, pass },
-          connectionTimeout: 15000,
-          greetingTimeout: 15000,
-          socketTimeout: 20000,
+          connectionTimeout: 10000,
+          greetingTimeout: 10000,
+          socketTimeout: 12000,
         };
 
     const transporter = nodemailer.default.createTransport(transportConfig);
