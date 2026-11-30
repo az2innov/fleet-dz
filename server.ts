@@ -308,7 +308,7 @@ async function startServer() {
   });
 
   // Ajout d'un utilisateur dans un tenant
-  app.post('/api/root/tenants/:id/users', (req: Request, res: Response) => {
+  app.post('/api/root/tenants/:id/users', async (req: Request, res: Response) => {
     try {
       const tenantId = req.params.id;
       const { email, name, role, department, phone, mobilePhone, landlinePhone } = req.body;
@@ -328,6 +328,19 @@ async function startServer() {
         return res.status(400).json({ error: `Un compte avec l'adresse email ${email} existe déjà dans ce tenant.` });
       }
 
+      const tenant = fleetDb.getTenantById(tenantId);
+      const tenantCode = tenant?.tenantCode || 'VOTRE-CODE-ORGANISATION';
+      const tenantName = tenant?.name || 'Organisation';
+
+      const roleLabels: Record<string, string> = {
+        fleet_manager: 'Responsable du Parc Automobile',
+        maintenance_lead: 'Responsable de Maintenance',
+        controller: 'Contrôleur de Gestion',
+        super_admin: 'Super Administrateur Entreprise',
+        driver: 'Conducteur',
+      };
+      const roleLabel = roleLabels[role] || role;
+
       const resetToken = `ACT-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
       const newUser = fleetDb.addTenantUser({
         tenantId,
@@ -346,7 +359,93 @@ async function startServer() {
         createdAt: new Date().toISOString(),
       });
 
-      res.status(201).json(newUser);
+      // Construction du template d'e-mail d'activation avec mention Spams
+      const htmlBody = `
+        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 560px; margin: 0 auto; background-color: #ffffff; border-radius: 16px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05);">
+          <div style="background: linear-gradient(135deg, #059669 0%, #047857 100%); padding: 24px; text-align: center; color: white;">
+            <h1 style="margin: 0; font-size: 24px; font-weight: 800; letter-spacing: -0.5px;">Dz-Fleet AI</h1>
+            <p style="margin: 4px 0 0; font-size: 13px; opacity: 0.95;">Système Souverain de Gestion de Flotte Automobile (Algérie)</p>
+          </div>
+          
+          <div style="padding: 28px 24px; color: #1e293b;">
+            <div style="display: inline-block; background-color: #ecfdf5; color: #047857; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; padding: 4px 12px; border-radius: 9999px; margin-bottom: 16px; border: 1px solid #a7f3d0;">
+              Initialisation de Compte Utilisateur
+            </div>
+
+            <h2 style="font-size: 20px; font-weight: 700; color: #0f172a; margin: 0 0 12px;">Bienvenue sur Dz-Fleet AI</h2>
+            <p style="font-size: 14px; line-height: 1.6; color: #475569; margin: 0 0 20px;">
+              Bonjour <strong>${newUser.name}</strong>,<br/>
+              Votre compte d'accès avec le profil <strong>${roleLabel}</strong> a été initialisé pour l'organisation <strong>${tenantName}</strong>.
+            </p>
+
+            <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 18px; margin: 20px 0;">
+              <div style="margin-bottom: 12px;">
+                <span style="font-size: 11px; font-weight: bold; color: #64748b; text-transform: uppercase;">1. Code Organisation (Tenant Code) :</span><br/>
+                <strong style="font-size: 18px; color: #047857; font-family: monospace;">${tenantCode}</strong>
+              </div>
+              <div style="margin-bottom: 12px;">
+                <span style="font-size: 11px; font-weight: bold; color: #64748b; text-transform: uppercase;">2. Identifiant Email :</span><br/>
+                <strong style="font-size: 15px; color: #0f172a; font-family: monospace;">${newUser.email}</strong>
+              </div>
+              <div>
+                <span style="font-size: 11px; font-weight: bold; color: #64748b; text-transform: uppercase;">3. Jeton d'Activation Privé (À usage unique) :</span><br/>
+                <strong style="font-size: 18px; color: #d97706; font-family: monospace; letter-spacing: 2px;">${resetToken}</strong>
+              </div>
+            </div>
+
+            <!-- Note Vérification Spams / Courrier Indésirable -->
+            <div style="background-color: #fffbeb; border: 1px solid #fde68a; border-left: 4px solid #d97706; padding: 14px 16px; border-radius: 8px; margin: 20px 0; font-size: 13px; color: #92400e; line-height: 1.5;">
+              <strong>📬 Important — Vérification de votre boîte de réception :</strong><br/>
+              Si vous ne trouvez pas cet e-mail ou vos futurs codes de validation A2F dans votre boîte de réception principale, <strong>veuillez vérifier votre dossier Courrier indésirable (Spams / Pourriels)</strong> et déclarer cet expéditeur comme légitime (« Non-Spam ») pour fiabiliser la réception de vos futures alertes et codes A2F.
+            </div>
+
+            <div style="background-color: #f1f5f9; border-left: 4px solid #059669; padding: 12px 14px; font-size: 12px; color: #334155; margin-bottom: 20px; line-height: 1.5;">
+              <strong>Procédure de première connexion :</strong><br/>
+              1. Rendez-vous sur la plateforme : <a href="https://fleet-dz.onrender.com" style="color: #059669; font-weight: bold;">https://fleet-dz.onrender.com</a><br/>
+              2. Cliquez sur <em>« Définir ou Réinitialiser mon mot de passe »</em>.<br/>
+              3. Saisissez votre Code Organisation (<strong>${tenantCode}</strong>), votre Email et votre Jeton d'Activation.<br/>
+              4. Définissez votre mot de passe privé fort (au moins 8 caractères avec majuscule, minuscule, chiffre et caractère spécial).
+            </div>
+
+            <p style="font-size: 11px; color: #94a3b8; margin: 24px 0 0; text-align: center;">
+              Plateforme Souveraine • Hébergement Datacenter National Algérie • Conformité Loi 18-07 ANPDP
+            </p>
+          </div>
+        </div>
+      `;
+
+      // 1. Envoi au destinataire principal
+      const emailResult = await sendNotificationEmail({
+        to: newUser.email,
+        subject: `[Dz-Fleet AI] Activation de votre compte — Code Organisation : ${tenantCode}`,
+        html: htmlBody,
+      });
+
+      // 2. Copie conforme obligatoire au Superviseur Root (dzfleetai@gmail.com)
+      if (newUser.email.toLowerCase() !== 'dzfleetai@gmail.com') {
+        const rootCopyHtml = `
+          <div style="background-color: #eff6ff; border: 1px solid #bfdbfe; border-left: 4px solid #2563eb; padding: 12px 16px; border-radius: 8px; margin-bottom: 20px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 13px; color: #1e40af; line-height: 1.5;">
+            👑 <strong>Copie Superviseur Root Plateforme :</strong><br/>
+            Un nouveau compte <strong>${roleLabel}</strong> vient d'être initialisé pour l'organisation <strong>${tenantName} (${tenantCode})</strong>.<br/>
+            Destinataire officiel : <code>${newUser.email}</code>
+          </div>
+          ${htmlBody}
+        `;
+
+        sendNotificationEmail({
+          to: 'dzfleetai@gmail.com',
+          subject: `[Copie Root] Nouveau compte créé : ${newUser.email} (${roleLabel} @ ${tenantCode})`,
+          html: rootCopyHtml,
+        }).catch(err => console.error('[Root Copy Email Error]:', err));
+      }
+
+      res.status(201).json({
+        ...newUser,
+        emailDelivered: emailResult.success,
+        emailMessage: emailResult.success
+          ? `Email d'activation expédié avec succès à ${newUser.email} (avec copie conforme à dzfleetai@gmail.com)`
+          : `Compte créé, mais l'envoi de l'email a échoué: ${emailResult.error}`,
+      });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }
@@ -379,45 +478,100 @@ async function startServer() {
       const result = fleetDb.resetTenantUserPassword(req.params.id);
       const tenant = fleetDb.getTenantById(result.user.tenantId);
       const tenantCode = tenant?.tenantCode || 'VOTRE-CODE-ORGANISATION';
+      const tenantName = tenant?.name || 'Organisation';
 
-      // Envoi d'un email souverain avec rappel explicite du Code Organisation
+      const roleLabels: Record<string, string> = {
+        fleet_manager: 'Responsable du Parc Automobile',
+        maintenance_lead: 'Responsable de Maintenance',
+        controller: 'Contrôleur de Gestion',
+        super_admin: 'Super Administrateur Entreprise',
+        driver: 'Conducteur',
+      };
+      const roleLabel = roleLabels[result.user.role] || result.user.role;
+
+      // Envoi d'un email souverain avec rappel explicite du Code Organisation et mention Spams
       const htmlBody = `
-        <div style="font-family: system-ui, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 16px;">
-          <h2 style="color: #059669; margin: 0 0 12px;">Dz-Fleet AI — Activation de Compte</h2>
-          <p>Bonjour <strong>${result.user.name}</strong>,</p>
-          <p>Votre compte a été initialisé sur la plateforme de gestion de flotte pour l'organisation <strong>${tenant?.name || 'Entreprise'}</strong>.</p>
-          
-          <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px; margin: 20px 0;">
-            <div style="margin-bottom: 8px;">
-              <span style="font-size: 11px; font-weight: bold; color: #64748b; text-transform: uppercase;">Code Organisation (Tenant Code) :</span><br/>
-              <strong style="font-size: 18px; color: #047857; font-family: monospace;">${tenantCode}</strong>
-            </div>
-            <div style="margin-bottom: 8px;">
-              <span style="font-size: 11px; font-weight: bold; color: #64748b; text-transform: uppercase;">Identifiant Email :</span><br/>
-              <strong style="font-size: 14px; font-family: monospace;">${result.user.email}</strong>
-            </div>
-            <div>
-              <span style="font-size: 11px; font-weight: bold; color: #64748b; text-transform: uppercase;">Jeton d'Activation Privé :</span><br/>
-              <strong style="font-size: 16px; color: #d97706; font-family: monospace;">${result.resetToken}</strong>
-            </div>
+        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 560px; margin: 0 auto; background-color: #ffffff; border-radius: 16px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05);">
+          <div style="background: linear-gradient(135deg, #059669 0%, #047857 100%); padding: 24px; text-align: center; color: white;">
+            <h1 style="margin: 0; font-size: 24px; font-weight: 800; letter-spacing: -0.5px;">Dz-Fleet AI</h1>
+            <p style="margin: 4px 0 0; font-size: 13px; opacity: 0.95;">Système Souverain de Gestion de Flotte Automobile (Algérie)</p>
           </div>
+          
+          <div style="padding: 28px 24px; color: #1e293b;">
+            <div style="display: inline-block; background-color: #ecfdf5; color: #047857; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; padding: 4px 12px; border-radius: 9999px; margin-bottom: 16px; border: 1px solid #a7f3d0;">
+              Réinitialisation de Mot de Passe
+            </div>
 
-          <div style="background-color: #ecfdf5; border-left: 4px solid #059669; padding: 10px 14px; font-size: 12px; color: #065f46;">
-            <strong>Politique de mot de passe fort requise :</strong><br/>
-            Au moins 8 caractères, avec majuscule, minuscule, chiffre et symbole.
+            <h2 style="font-size: 20px; font-weight: 700; color: #0f172a; margin: 0 0 12px;">Définition de Votre Nouveau Mot de Passe</h2>
+            <p style="font-size: 14px; line-height: 1.6; color: #475569; margin: 0 0 20px;">
+              Bonjour <strong>${result.user.name}</strong>,<br/>
+              Votre mot de passe d'accès pour l'organisation <strong>${tenantName}</strong> (${roleLabel}) a été réinitialisé par le superviseur.
+            </p>
+
+            <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 18px; margin: 20px 0;">
+              <div style="margin-bottom: 12px;">
+                <span style="font-size: 11px; font-weight: bold; color: #64748b; text-transform: uppercase;">1. Code Organisation (Tenant Code) :</span><br/>
+                <strong style="font-size: 18px; color: #047857; font-family: monospace;">${tenantCode}</strong>
+              </div>
+              <div style="margin-bottom: 12px;">
+                <span style="font-size: 11px; font-weight: bold; color: #64748b; text-transform: uppercase;">2. Identifiant Email :</span><br/>
+                <strong style="font-size: 15px; color: #0f172a; font-family: monospace;">${result.user.email}</strong>
+              </div>
+              <div>
+                <span style="font-size: 11px; font-weight: bold; color: #64748b; text-transform: uppercase;">3. Nouveau Jeton Privé (À usage unique) :</span><br/>
+                <strong style="font-size: 18px; color: #d97706; font-family: monospace; letter-spacing: 2px;">${result.resetToken}</strong>
+              </div>
+            </div>
+
+            <!-- Note Vérification Spams / Courrier Indésirable -->
+            <div style="background-color: #fffbeb; border: 1px solid #fde68a; border-left: 4px solid #d97706; padding: 14px 16px; border-radius: 8px; margin: 20px 0; font-size: 13px; color: #92400e; line-height: 1.5;">
+              <strong>📬 Important — Vérification de votre boîte de réception :</strong><br/>
+              Si vous ne trouvez pas cet e-mail ou vos futurs codes de validation A2F dans votre boîte de réception principale, <strong>veuillez vérifier votre dossier Courrier indésirable (Spams / Pourriels)</strong> et déclarer cet expéditeur comme légitime (« Non-Spam ») pour fiabiliser la réception de vos futures alertes et codes A2F.
+            </div>
+
+            <div style="background-color: #f1f5f9; border-left: 4px solid #059669; padding: 12px 14px; font-size: 12px; color: #334155; margin-bottom: 20px; line-height: 1.5;">
+              <strong>Procédure pour redéfinir votre mot de passe :</strong><br/>
+              1. Rendez-vous sur la plateforme : <a href="https://fleet-dz.onrender.com" style="color: #059669; font-weight: bold;">https://fleet-dz.onrender.com</a><br/>
+              2. Cliquez sur <em>« Définir ou Réinitialiser mon mot de passe »</em>.<br/>
+              3. Saisissez votre Code Organisation (<strong>${tenantCode}</strong>), votre Email et votre Jeton.<br/>
+              4. Définissez votre nouveau mot de passe fort personnel.
+            </div>
+
+            <p style="font-size: 11px; color: #94a3b8; margin: 24px 0 0; text-align: center;">
+              Plateforme Souveraine • Hébergement Datacenter National Algérie • Conformité Loi 18-07 ANPDP
+            </p>
           </div>
         </div>
       `;
 
+      // 1. Envoi au destinataire principal
       const emailResult = await sendNotificationEmail({
         to: result.user.email,
-        subject: `[Dz-Fleet AI] Activation de votre compte - Code Organisation : ${tenantCode}`,
+        subject: `[Dz-Fleet AI] Réinitialisation de votre mot de passe — Code Organisation : ${tenantCode}`,
         html: htmlBody,
       });
 
+      // 2. Copie conforme obligatoire au Superviseur Root (dzfleetai@gmail.com)
+      if (result.user.email.toLowerCase() !== 'dzfleetai@gmail.com') {
+        const rootCopyHtml = `
+          <div style="background-color: #eff6ff; border: 1px solid #bfdbfe; border-left: 4px solid #2563eb; padding: 12px 16px; border-radius: 8px; margin-bottom: 20px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 13px; color: #1e40af; line-height: 1.5;">
+            👑 <strong>Copie Superviseur Root Plateforme :</strong><br/>
+            Le mot de passe de l'utilisateur <code>${result.user.email}</code> (${roleLabel}) de l'organisation <strong>${tenantName} (${tenantCode})</strong> vient d'être réinitialisé.<br/>
+            Un nouveau jeton a été émis.
+          </div>
+          ${htmlBody}
+        `;
+
+        sendNotificationEmail({
+          to: 'dzfleetai@gmail.com',
+          subject: `[Copie Root] Réinitialisation compte : ${result.user.email} (${roleLabel} @ ${tenantCode})`,
+          html: rootCopyHtml,
+        }).catch(err => console.error('[Root Copy Email Error]:', err));
+      }
+
       res.json({
         success: true,
-        message: `Mot de passe réinitialisé. L'utilisateur ${result.user.email} doit utiliser le Code Organisation "${tenantCode}" et le jeton fourni pour définir son mot de passe fort.`,
+        message: `Mot de passe réinitialisé. L'utilisateur ${result.user.email} doit utiliser le Code Organisation "${tenantCode}" et le jeton fourni pour définir son mot de passe fort. Un email d'activation a été envoyé avec copie à dzfleetai@gmail.com.`,
         resetToken: result.resetToken,
         tenantCode,
         user: result.user,

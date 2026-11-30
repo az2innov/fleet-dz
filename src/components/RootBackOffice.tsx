@@ -1947,7 +1947,7 @@ export const RootBackOffice: React.FC<RootBackOfficeProps> = ({
         const tenantCode = userTenant?.tenantCode || `${userTenant?.slug.toUpperCase() || 'ORGANISATION'}-001`;
         const invitationText = `Bonjour ${resetResult.user.name},
 
-Votre compte d'accès à la plateforme Dz-Fleet AI a été configuré par l'administrateur Root.
+Votre compte d'accès à la plateforme Dz-Fleet AI a été configuré par l'administrateur Root pour l'organisation ${userTenant?.name || 'Entreprise'}.
 
 Voici vos paramètres de connexion souveraine :
 - Code Organisation : ${tenantCode}
@@ -1955,10 +1955,12 @@ Voici vos paramètres de connexion souveraine :
 - Jeton d'activation : ${resetResult.resetToken}
 
 Procédure de première connexion :
-1. Rendez-vous sur https://fleet.dz
-2. Saisissez votre Code Organisation (${tenantCode}) et votre Email
-3. Cliquez sur "Définir mon mot de passe"
-4. Saisissez le jeton d'activation (${resetResult.resetToken}) et définissez votre mot de passe privé fort (8+ caractères, majuscule, minuscule, chiffre et symbole).`;
+1. Rendez-vous sur https://fleet-dz.onrender.com
+2. Cliquez sur "Définir ou Réinitialiser mon mot de passe"
+3. Saisissez votre Code Organisation (${tenantCode}), votre Email et votre Jeton (${resetResult.resetToken})
+4. Définissez votre mot de passe privé fort (8+ caractères, majuscule, minuscule, chiffre et symbole).
+
+Note importante : Si vous ne trouvez pas cet e-mail dans votre boîte de réception principale, veuillez vérifier attentivement votre dossier Courrier indésirable / Spams.`;
 
         return (
           <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
@@ -2009,6 +2011,14 @@ Procédure de première connexion :
                     {hasCopiedToken ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
                     {hasCopiedToken ? 'Copié !' : 'Copier Jeton'}
                   </button>
+                </div>
+              </div>
+
+              <div className="text-[11px] text-emerald-800 dark:text-emerald-300 bg-emerald-500/10 p-3 rounded-xl border border-emerald-500/20 flex items-start gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <div>
+                  <strong>E-mail expédié automatiquement :</strong> Un e-mail d'activation avec ce jeton et la mention de vérification du dossier Spams a été envoyé à <strong>{resetResult.user.email}</strong>.<br/>
+                  Une copie conforme a également été envoyée au Superviseur Root (<strong>dzfleetai@gmail.com</strong>).
                 </div>
               </div>
 
