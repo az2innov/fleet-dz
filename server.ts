@@ -1055,7 +1055,6 @@ async function startServer() {
         `,
       }).catch(err => console.error('SMTP error:', err));
 
-      const isSmtpConfigured = Boolean(process.env.SMTP_USER && process.env.SMTP_PASS);
       return res.json({
         success: true,
         require2FA: true,
@@ -1067,8 +1066,6 @@ async function startServer() {
         tenantName: targetTenant.name,
         expiresInSeconds: 600,
         message: `Code A2F expédié avec succès à ${user.email}`,
-        smtpConfigured: isSmtpConfigured,
-        devSimulatedCode: !isSmtpConfigured ? code : undefined,
       });
     } catch (err: any) {
       console.error('Login error:', err);
@@ -1124,12 +1121,9 @@ async function startServer() {
         `,
       }).catch(err => console.error('SMTP Error:', err));
 
-      const isSmtpConfigured = Boolean(process.env.SMTP_USER && process.env.SMTP_PASS);
       return res.json({
         success: true,
         message: `Code A2F expédié avec succès à ${rootUser.email}`,
-        smtpConfigured: isSmtpConfigured,
-        devSimulatedCode: !isSmtpConfigured ? code : undefined,
       });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
@@ -1329,7 +1323,6 @@ async function startServer() {
         status: emailResult.success ? 'validated' : 'alert',
       });
 
-      const isSmtpConfigured = Boolean(process.env.SMTP_USER && process.env.SMTP_PASS);
       res.json({
         success: true,
         email: targetRole.email,
@@ -1338,8 +1331,6 @@ async function startServer() {
         expiresInSeconds: 600,
         emailDelivered: emailResult.success,
         message: `Code de validation A2F expédié à ${targetRole.email}`,
-        smtpConfigured: isSmtpConfigured,
-        devSimulatedCode: !isSmtpConfigured ? code : undefined,
       });
     } catch (err: any) {
       console.error('Error sending 2FA code:', err);

@@ -127,7 +127,6 @@ export const Auth2FAModal: React.FC<Auth2FAModalProps> = ({
   const [emailSuccessMsg, setEmailSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [verificationSuccess, setVerificationSuccess] = useState<boolean>(false);
-  const [devSimulatedCode, setDevSimulatedCode] = useState<string | null>(null);
   const [isSendingResetA2F, setIsSendingResetA2F] = useState<boolean>(false);
   const [rootResetCodeSentMsg, setRootResetCodeSentMsg] = useState<string | null>(null);
 
@@ -271,9 +270,6 @@ export const Auth2FAModal: React.FC<Auth2FAModalProps> = ({
       setPendingRole(data.role);
       setPendingTenantName(data.tenantName);
       setEmailSuccessMsg(data.message || `Code A2F expédié à ${data.email}`);
-      if (data.devSimulatedCode) {
-        setDevSimulatedCode(data.devSimulatedCode);
-      }
       setStep('2fa');
       setTotpCode('');
     } catch (err: any) {
@@ -297,9 +293,6 @@ export const Auth2FAModal: React.FC<Auth2FAModalProps> = ({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Erreur lors de la demande du code A2F');
       setRootResetCodeSentMsg(data.message || 'Code A2F expédié avec succès à dzfleetai@gmail.com');
-      if (data.devSimulatedCode) {
-        setDevSimulatedCode(data.devSimulatedCode);
-      }
     } catch (err: any) {
       setErrorMsg(err.message);
     } finally {
@@ -416,9 +409,6 @@ export const Auth2FAModal: React.FC<Auth2FAModalProps> = ({
       const data = await res.json();
       if (res.ok) {
         setEmailSuccessMsg(`Un nouveau code A2F a été expédié à ${pendingEmail}`);
-        if (data.devSimulatedCode) {
-          setDevSimulatedCode(data.devSimulatedCode);
-        }
       } else {
         setErrorMsg(data.error || 'Erreur lors du renvoi du code');
       }
@@ -738,16 +728,6 @@ export const Auth2FAModal: React.FC<Auth2FAModalProps> = ({
                           />
                         </div>
                       )}
-
-                      {/* Simulation Notice if active */}
-                      {devSimulatedCode && (
-                        <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-400 text-xs text-center space-y-1">
-                          <div className="font-bold">⚠️ Mode Simulation SMTP (Identifiants non configurés dans .env)</div>
-                          <div className="text-[11px]">
-                            Code A2F généré pour Root : <strong className="font-mono text-emerald-600 dark:text-emerald-400 font-bold text-sm">{devSimulatedCode}</strong>
-                          </div>
-                        </div>
-                      )}
                     </>
                   );
                 })()}
@@ -892,15 +872,6 @@ export const Auth2FAModal: React.FC<Auth2FAModalProps> = ({
                   className="w-56 text-center text-3xl font-mono font-black tracking-[10px] py-3 rounded-2xl bg-slate-50 dark:bg-slate-800 border-2 border-emerald-500/50 text-emerald-600 dark:text-emerald-400 focus:outline-none focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/20"
                 />
               </div>
-
-              {devSimulatedCode && (
-                <div className="mt-3 p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-400 text-xs text-center space-y-1">
-                  <div className="font-bold">⚠️ Mode Simulation SMTP (Identifiants non configurés dans .env)</div>
-                  <div className="text-[11px]">
-                    Code A2F généré : <strong className="font-mono text-emerald-600 dark:text-emerald-400 font-bold text-sm">{devSimulatedCode}</strong>
-                  </div>
-                </div>
-              )}
             </div>
 
             <div className="flex items-center justify-between text-xs pt-2">
