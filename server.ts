@@ -409,11 +409,11 @@ async function startServer() {
         </div>
       `;
 
-      sendNotificationEmail({
+      const emailResult = await sendNotificationEmail({
         to: result.user.email,
         subject: `[Dz-Fleet AI] Activation de votre compte - Code Organisation : ${tenantCode}`,
         html: htmlBody,
-      }).catch(err => console.error('SMTP Error:', err));
+      });
 
       res.json({
         success: true,
@@ -421,6 +421,7 @@ async function startServer() {
         resetToken: result.resetToken,
         tenantCode,
         user: result.user,
+        emailDelivered: emailResult.success,
       });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
@@ -1038,8 +1039,8 @@ async function startServer() {
 
       console.log(`[A2F EMAIL] Code A2F généré pour ${user.email} (${user.role} @ ${targetTenant.tenantCode}): ${code}`);
 
-      // Envoi du mail A2F (asynchrone)
-      sendNotificationEmail({
+      // Envoi du mail A2F (AWAITED pour garantir la délivrance SMTP avant la réponse HTTP)
+      const emailResult = await sendNotificationEmail({
         to: user.email,
         subject: `[Dz-Fleet AI] Code de validation A2F : ${code}`,
         html: `
@@ -1053,7 +1054,9 @@ async function startServer() {
             <p style="font-size: 13px; color: #64748b;">Code valable 10 minutes à usage unique.</p>
           </div>
         `,
-      }).catch(err => console.error('SMTP error:', err));
+      });
+
+      console.log(`[A2F EMAIL] Résultat expédition A2F vers ${user.email}: success=${emailResult.success}`);
 
       return res.json({
         success: true,
@@ -1065,7 +1068,10 @@ async function startServer() {
         tenantId: user.tenantId,
         tenantName: targetTenant.name,
         expiresInSeconds: 600,
-        message: `Code A2F expédié avec succès à ${user.email}`,
+        emailDelivered: emailResult.success,
+        message: emailResult.success
+          ? `Code A2F expédié avec succès à ${user.email}`
+          : `Code A2F généré. Erreur d'expédition email: ${emailResult.error || 'Erreur SMTP'}`,
       });
     } catch (err: any) {
       console.error('Login error:', err);
@@ -1105,7 +1111,7 @@ async function startServer() {
 
       console.log(`[A2F EMAIL] Code A2F généré pour modification de mot de passe Root (${rootUser.email}): ${code}`);
 
-      sendNotificationEmail({
+      const emailResult = await sendNotificationEmail({
         to: rootUser.email,
         subject: `[Dz-Fleet AI] Code A2F — Modification de Mot de Passe Root : ${code}`,
         html: `
@@ -1119,11 +1125,16 @@ async function startServer() {
             <p style="font-size: 13px; color: #64748b;">Code valable 10 minutes à usage unique.</p>
           </div>
         `,
-      }).catch(err => console.error('SMTP Error:', err));
+      });
+
+      console.log(`[A2F EMAIL] Résultat expédition A2F Reset vers ${rootUser.email}: success=${emailResult.success}`);
 
       return res.json({
         success: true,
-        message: `Code A2F expédié avec succès à ${rootUser.email}`,
+        emailDelivered: emailResult.success,
+        message: emailResult.success
+          ? `Code A2F expédié avec succès à ${rootUser.email}`
+          : `Code A2F généré. Erreur d'expédition email: ${emailResult.error || 'Erreur SMTP'}`,
       });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
@@ -1243,26 +1254,61 @@ async function startServer() {
     res.json(Object.values(tenantRoles));
   });
 
-  // Envoi réel du code A2F à 6 chiffres par email via SMTP (Mailtrap)
+  // Envoi réel du code A2F à 6 chiffres par email via SMTP (Mailtrap / Gmail)
   app.post('/api/auth/send-2fa', async (req: Request, res: Response) => {
     try {
-      const { role } = req.body;
-      const tenantId = extractTenant(req);
-      const tenantRoles = TENANT_ROLES_AUTH[tenantId] || TENANT_ROLES_AUTH['tenant-sonatrach'];
-      const targetRole = tenantRoles[role] || tenantRoles['super_admin'];
-      
+      const { role, email } = req.body;
+      const cleanEmail = (email || '').trim().toLowerCase();
+
+      let targetEmail = cleanEmail;
+      let targetRoleName = role || 'user';
+      let targetLabel = 'Utilisateur';
+      let targetDepartment = 'Direction';
+
+      if (cleanEmail === 'dzfleetai@gmail.com' || cleanEmail === 'root@dzfleet.dz' || role === 'root') {
+        targetEmail = 'dzfleetai@gmail.com';
+        targetRoleName = 'root';
+        targetLabel = 'Superviseur Général (Root)';
+        targetDepartment = 'Supervision Plateforme Souveraine';
+      } else if (cleanEmail) {
+        const foundUser = fleetDb.getTenantUserByEmail(cleanEmail);
+        if (foundUser) {
+          targetEmail = foundUser.email;
+          targetRoleName = foundUser.role;
+          targetLabel = foundUser.name;
+          targetDepartment = foundUser.department || 'Opérations';
+        }
+      } else {
+        const tenantId = extractTenant(req);
+        const tenantRoles = TENANT_ROLES_AUTH[tenantId] || TENANT_ROLES_AUTH['tenant-sonatrach'];
+        const targetRole = tenantRoles[role] || tenantRoles['super_admin'];
+        if (targetRole) {
+          targetEmail = targetRole.email;
+          targetRoleName = targetRole.role;
+          targetLabel = targetRole.label;
+          targetDepartment = targetRole.department;
+        }
+      }
+
+      if (!targetEmail) {
+        return res.status(400).json({ error: "Adresse email destinataire introuvable pour l'envoi du code A2F." });
+      }
+
       // Génération code aléatoire 6 chiffres
       const code = String(Math.floor(100000 + Math.random() * 900000));
       const expiresAt = Date.now() + 10 * 60 * 1000; // 10 minutes
 
-      twoFactorPendingStore.set(targetRole.role, {
+      const pendingRecord = {
         code,
-        role: targetRole.role,
-        email: targetRole.email,
+        role: targetRoleName,
+        email: targetEmail,
         expiresAt,
-      });
+      };
 
-      console.log(`[A2F SMTP] Génération code A2F pour ${targetRole.email} (${targetRole.label}): ${code}`);
+      twoFactorPendingStore.set(targetEmail.toLowerCase(), pendingRecord);
+      twoFactorPendingStore.set(targetRoleName, pendingRecord);
+
+      console.log(`[A2F SMTP] Génération et envoi code A2F pour ${targetEmail} (${targetLabel}): ${code}`);
 
       const htmlBody = `
         <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 560px; margin: 0 auto; background-color: #ffffff; border-radius: 16px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05);">
@@ -1278,7 +1324,7 @@ async function startServer() {
             
             <h2 style="font-size: 20px; font-weight: 700; color: #0f172a; margin: 0 0 8px;">Votre Code de Validation</h2>
             <p style="font-size: 14px; color: #475569; margin: 0 0 24px; line-height: 1.5;">
-              Une tentative de connexion avec le profil <strong>${targetRole.label}</strong> a été initiée. Veuillez saisir le code de vérification suivant :
+              Une tentative de connexion avec le profil <strong>${targetLabel}</strong> a été initiée. Veuillez saisir le code de vérification suivant :
             </p>
             
             <div style="display: inline-block; background: #f0fdf4; border: 2px dashed #059669; border-radius: 14px; padding: 18px 40px; margin-bottom: 20px;">
@@ -1290,9 +1336,9 @@ async function startServer() {
             </p>
             
             <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px; text-align: left; font-size: 12px; color: #334155; line-height: 1.6;">
-              <div><strong>Destinataire :</strong> ${targetRole.email}</div>
-              <div><strong>Rôle accordé :</strong> ${targetRole.label}</div>
-              <div><strong>Département :</strong> ${targetRole.department}</div>
+              <div><strong>Destinataire :</strong> ${targetEmail}</div>
+              <div><strong>Rôle accordé :</strong> ${targetLabel}</div>
+              <div><strong>Département :</strong> ${targetDepartment}</div>
               <div><strong>Cadre réglementaire :</strong> Loi 18-07 du 10 juin 2018 (ANPDP)</div>
             </div>
             
@@ -1308,7 +1354,7 @@ async function startServer() {
       `;
 
       const emailResult = await sendNotificationEmail({
-        to: targetRole.email,
+        to: targetEmail,
         subject: `[Dz-Fleet AI] Code de validation A2F : ${code}`,
         html: htmlBody,
       });
@@ -1318,19 +1364,21 @@ async function startServer() {
         channel: 'internal_system',
         type: 'mission',
         title: 'Authentification 2FA par Email',
-        details: `Code envoyé à ${targetRole.email} (${targetRole.label}). Résultat SMTP: ${emailResult.success ? 'Délivré' : 'Erreur'}`,
+        details: `Code envoyé à ${targetEmail} (${targetLabel}). Résultat SMTP: ${emailResult.success ? 'Délivré' : 'Erreur: ' + emailResult.error}`,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         status: emailResult.success ? 'validated' : 'alert',
       });
 
       res.json({
         success: true,
-        email: targetRole.email,
-        role: targetRole.role,
-        label: targetRole.label,
+        email: targetEmail,
+        role: targetRoleName,
+        label: targetLabel,
         expiresInSeconds: 600,
         emailDelivered: emailResult.success,
-        message: `Code de validation A2F expédié à ${targetRole.email}`,
+        message: emailResult.success
+          ? `Code de validation A2F expédié à ${targetEmail}`
+          : `Code A2F généré. Erreur d'expédition email: ${emailResult.error || 'Erreur SMTP'}`,
       });
     } catch (err: any) {
       console.error('Error sending 2FA code:', err);

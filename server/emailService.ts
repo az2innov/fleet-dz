@@ -6,13 +6,19 @@ export interface EmailPayload {
 }
 
 export async function sendNotificationEmail(payload: EmailPayload): Promise<{ success: boolean; messageId?: string; error?: string }> {
-  const host = process.env.SMTP_HOST || 'sandbox.smtp.mailtrap.io';
+  const host = (process.env.SMTP_HOST || 'sandbox.smtp.mailtrap.io').trim();
   const port = Number(process.env.SMTP_PORT) || 2525;
-  const user = process.env.SMTP_USER;
-  const pass = process.env.SMTP_PASS;
-  const from = process.env.SMTP_FROM || 'Dz-Fleet AI <notifications@dzfleet.dz>';
+  const user = process.env.SMTP_USER ? process.env.SMTP_USER.trim() : undefined;
+  const pass = process.env.SMTP_PASS ? process.env.SMTP_PASS.replace(/\s+/g, '') : undefined;
+  let from = (process.env.SMTP_FROM || 'Dz-Fleet AI <notifications@dzfleet.dz>').trim();
 
-  console.log(`[Email Service] Préparation d'envoi vers ${payload.to} | Sujet: "${payload.subject}" | SMTP: ${host}:${port}`);
+  // Nettoyage des guillemets englobants si configurés dans les variables d'environnement
+  if ((from.startsWith('"') && from.endsWith('"') && !from.slice(1, -1).includes('"')) ||
+      (from.startsWith("'") && from.endsWith("'"))) {
+    from = from.slice(1, -1).trim();
+  }
+
+  console.log(`[Email Service] Préparation d'envoi vers ${payload.to} | Sujet: "${payload.subject}" | SMTP: ${host}:${port} | User: ${user || 'non défini'}`);
 
   if (!user || !pass) {
     console.log('[Email Service] Identifiants SMTP non définis. Simulation de l\'envoi (succès virtuel pour Dev) :');
@@ -26,12 +32,29 @@ export async function sendNotificationEmail(payload: EmailPayload): Promise<{ su
   try {
     // Dynamic import to support optional nodemailer dependency
     const nodemailer = await import('nodemailer');
-    const transporter = nodemailer.default.createTransport({
-      host,
-      port,
-      secure: process.env.SMTP_SECURE === 'true',
-      auth: { user, pass },
-    });
+
+    const isGmail = host.toLowerCase().includes('gmail.com') || (user && user.toLowerCase().includes('@gmail.com'));
+    
+    // Configuration optimisée : service: 'gmail' gère nativement TLS et pooling pour Google Workspace / Gmail
+    const transportConfig: any = isGmail
+      ? {
+          service: 'gmail',
+          auth: { user, pass },
+          connectionTimeout: 15000,
+          greetingTimeout: 15000,
+          socketTimeout: 20000,
+        }
+      : {
+          host,
+          port,
+          secure: process.env.SMTP_SECURE === 'true' || port === 465,
+          auth: { user, pass },
+          connectionTimeout: 15000,
+          greetingTimeout: 15000,
+          socketTimeout: 20000,
+        };
+
+    const transporter = nodemailer.default.createTransport(transportConfig);
 
     const info = await transporter.sendMail({
       from,
@@ -41,10 +64,10 @@ export async function sendNotificationEmail(payload: EmailPayload): Promise<{ su
       html: payload.html,
     });
 
-    console.log(`[Email Service] Email délivré avec succès (ID: ${info.messageId})`);
+    console.log(`[Email Service] Email délivré avec succès vers ${payload.to} (ID: ${info.messageId})`);
     return { success: true, messageId: info.messageId };
   } catch (err: any) {
-    console.error('[Email Service] Erreur lors de l\'envoi SMTP :', err.message);
+    console.error(`[Email Service] Erreur lors de l'envoi SMTP vers ${payload.to} :`, err.message);
     return { success: false, error: err.message };
   }
 }
