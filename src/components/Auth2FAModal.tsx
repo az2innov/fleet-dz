@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { 
   ShieldCheck, 
+  Key,
   KeyRound, 
   Lock, 
   CheckCircle2, 
@@ -126,6 +127,9 @@ export const Auth2FAModal: React.FC<Auth2FAModalProps> = ({
   const [emailSuccessMsg, setEmailSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [verificationSuccess, setVerificationSuccess] = useState<boolean>(false);
+  const [devSimulatedCode, setDevSimulatedCode] = useState<string | null>(null);
+  const [isSendingResetA2F, setIsSendingResetA2F] = useState<boolean>(false);
+  const [rootResetCodeSentMsg, setRootResetCodeSentMsg] = useState<string | null>(null);
 
   // Keep tenant updated
   useEffect(() => {
@@ -267,12 +271,39 @@ export const Auth2FAModal: React.FC<Auth2FAModalProps> = ({
       setPendingRole(data.role);
       setPendingTenantName(data.tenantName);
       setEmailSuccessMsg(data.message || `Code A2F expédié à ${data.email}`);
+      if (data.devSimulatedCode) {
+        setDevSimulatedCode(data.devSimulatedCode);
+      }
       setStep('2fa');
       setTotpCode('');
     } catch (err: any) {
       setErrorMsg(err.message);
     } finally {
       setIsSendingEmail(false);
+    }
+  };
+
+  // Demande de code A2F pour réinitialisation du mot de passe Root
+  const handleRequestRootResetCode = async () => {
+    setIsSendingResetA2F(true);
+    setErrorMsg(null);
+    setRootResetCodeSentMsg(null);
+    try {
+      const res = await fetch('/api/auth/request-root-reset-code', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'dzfleetai@gmail.com' }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Erreur lors de la demande du code A2F');
+      setRootResetCodeSentMsg(data.message || 'Code A2F expédié avec succès à dzfleetai@gmail.com');
+      if (data.devSimulatedCode) {
+        setDevSimulatedCode(data.devSimulatedCode);
+      }
+    } catch (err: any) {
+      setErrorMsg(err.message);
+    } finally {
+      setIsSendingResetA2F(false);
     }
   };
 
@@ -292,11 +323,15 @@ export const Auth2FAModal: React.FC<Auth2FAModalProps> = ({
     }
 
     try {
+      const isRoot = setupTenantCode.trim().toUpperCase() === 'ROOT' ||
+                     (pendingEmail && pendingEmail.toLowerCase() === 'dzfleetai@gmail.com') ||
+                     (emailInput && emailInput.toLowerCase() === 'dzfleetai@gmail.com');
+
       const res = await fetch('/api/auth/setup-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          email: pendingEmail || emailInput,
+          email: isRoot ? 'dzfleetai@gmail.com' : (pendingEmail || emailInput),
           tenantCode: setupTenantCode.trim().toUpperCase(),
           tenantId: setupTenantCode.trim().toUpperCase(),
           token: setupToken.trim(),
@@ -381,6 +416,9 @@ export const Auth2FAModal: React.FC<Auth2FAModalProps> = ({
       const data = await res.json();
       if (res.ok) {
         setEmailSuccessMsg(`Un nouveau code A2F a été expédié à ${pendingEmail}`);
+        if (data.devSimulatedCode) {
+          setDevSimulatedCode(data.devSimulatedCode);
+        }
       } else {
         setErrorMsg(data.error || 'Erreur lors du renvoi du code');
       }
@@ -540,9 +578,14 @@ export const Auth2FAModal: React.FC<Auth2FAModalProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    setPendingEmail(emailInput);
-                    setSetupTenantCode(tenantCodeInput.trim().toUpperCase());
+                    const cleanCode = tenantCodeInput.trim().toUpperCase();
+                    const cleanEmail = emailInput.trim();
+                    setPendingEmail(cleanEmail);
+                    setSetupTenantCode(cleanCode);
                     setStep('setup_password');
+                    if (cleanCode === 'ROOT' || cleanEmail.toLowerCase() === 'dzfleetai@gmail.com') {
+                      handleRequestRootResetCode();
+                    }
                   }}
                   className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 hover:underline"
                 >
@@ -598,59 +641,116 @@ export const Auth2FAModal: React.FC<Auth2FAModalProps> = ({
               </div>
             ) : (
               <>
-                <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-800 dark:text-emerald-300 text-xs space-y-1">
-                  <div className="font-bold flex items-center gap-1.5">
-                    <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                    Définition de Votre Mot de Passe Privé Fort
-                  </div>
-                  <p>
-                    Ce mot de passe n'est connu que de vous seul. Veuillez renseigner le <strong>Code Organisation</strong> et le <strong>Jeton d'activation</strong> communiqués par l'administrateur Root.
-                  </p>
-                </div>
+                {(() => {
+                  const isRootSetup = setupTenantCode.trim().toUpperCase() === 'ROOT' ||
+                                      (pendingEmail && pendingEmail.toLowerCase() === 'dzfleetai@gmail.com') ||
+                                      (emailInput && emailInput.toLowerCase() === 'dzfleetai@gmail.com');
 
-                {/* Tenant Code */}
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Code Organisation (Tenant Code) * :
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Ex: SONATRACH-001"
-                    value={setupTenantCode}
-                    onChange={e => setSetupTenantCode(e.target.value.toUpperCase())}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-mono font-bold tracking-wider uppercase text-emerald-600 dark:text-emerald-400"
-                  />
-                </div>
+                  return (
+                    <>
+                      <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-800 dark:text-emerald-300 text-xs space-y-1">
+                        <div className="font-bold flex items-center gap-1.5">
+                          <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                          Définition de Votre Mot de Passe Privé Fort
+                        </div>
+                        <p>
+                          {isRootSetup
+                            ? "Pour modifier le mot de passe du Superviseur Root Plateforme, un code de validation A2F souverain est expédié par email à dzfleetai@gmail.com."
+                            : "Ce mot de passe n'est connu que de vous seul. Veuillez renseigner le Code Organisation et le Jeton d'activation communiqués par l'administrateur Root."}
+                        </p>
+                      </div>
 
-                {/* Email */}
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Identifiant / Adresse Email * :
-                  </label>
-                  <input
-                    type="email"
-                    required
-                    value={pendingEmail || emailInput}
-                    onChange={e => setPendingEmail(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-mono text-slate-900 dark:text-white"
-                  />
-                </div>
+                      {/* Tenant Code */}
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                          Code Organisation (Tenant Code) * :
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          placeholder="Ex: SONATRACH-001"
+                          value={setupTenantCode}
+                          onChange={e => setSetupTenantCode(e.target.value.toUpperCase())}
+                          className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-mono font-bold tracking-wider uppercase text-emerald-600 dark:text-emerald-400"
+                        />
+                      </div>
 
-                {/* Activation Token */}
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Jeton d'Activation / Réinitialisation (fourni par Root) * :
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Ex: ACT-7X9K2A ou RST-..."
-                    value={setupToken}
-                    onChange={e => setSetupToken(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-mono font-bold text-slate-900 dark:text-white"
-                  />
-                </div>
+                      {/* Email */}
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                          Identifiant / Adresse Email * :
+                        </label>
+                        <input
+                          type="email"
+                          required
+                          value={isRootSetup ? 'dzfleetai@gmail.com' : (pendingEmail || emailInput)}
+                          onChange={e => setPendingEmail(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-mono text-slate-900 dark:text-white"
+                        />
+                      </div>
+
+                      {/* Token or A2F validation */}
+                      {isRootSetup ? (
+                        <div>
+                          <div className="flex items-center justify-between mb-1">
+                            <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                              <Key className="w-3.5 h-3.5 text-emerald-500" />
+                              Code A2F de Validation (expédié à dzfleetai@gmail.com) * :
+                            </label>
+                            <button
+                              type="button"
+                              onClick={handleRequestRootResetCode}
+                              disabled={isSendingResetA2F}
+                              className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-1"
+                            >
+                              <RefreshCw className={`w-3 h-3 ${isSendingResetA2F ? 'animate-spin' : ''}`} />
+                              {isSendingResetA2F ? 'Envoi...' : 'Demander / Renvoyer Code A2F'}
+                            </button>
+                          </div>
+                          <input
+                            type="text"
+                            maxLength={6}
+                            required
+                            placeholder="000000"
+                            value={setupToken}
+                            onChange={e => setSetupToken(e.target.value.replace(/[^0-9]/g, ''))}
+                            className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-mono font-bold tracking-widest text-center text-emerald-600 dark:text-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                          />
+                          {rootResetCodeSentMsg && (
+                            <p className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-1 flex items-center gap-1">
+                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                              {rootResetCodeSentMsg}
+                            </p>
+                          )}
+                        </div>
+                      ) : (
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                            Jeton d'Activation / Réinitialisation (fourni par Root) * :
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            placeholder="Ex: ACT-7X9K2A ou RST-..."
+                            value={setupToken}
+                            onChange={e => setSetupToken(e.target.value)}
+                            className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-mono font-bold text-slate-900 dark:text-white"
+                          />
+                        </div>
+                      )}
+
+                      {/* Simulation Notice if active */}
+                      {devSimulatedCode && (
+                        <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-400 text-xs text-center space-y-1">
+                          <div className="font-bold">⚠️ Mode Simulation SMTP (Identifiants non configurés dans .env)</div>
+                          <div className="text-[11px]">
+                            Code A2F généré pour Root : <strong className="font-mono text-emerald-600 dark:text-emerald-400 font-bold text-sm">{devSimulatedCode}</strong>
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
 
                 {/* New Password */}
                 <div>
@@ -792,6 +892,15 @@ export const Auth2FAModal: React.FC<Auth2FAModalProps> = ({
                   className="w-56 text-center text-3xl font-mono font-black tracking-[10px] py-3 rounded-2xl bg-slate-50 dark:bg-slate-800 border-2 border-emerald-500/50 text-emerald-600 dark:text-emerald-400 focus:outline-none focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/20"
                 />
               </div>
+
+              {devSimulatedCode && (
+                <div className="mt-3 p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-400 text-xs text-center space-y-1">
+                  <div className="font-bold">⚠️ Mode Simulation SMTP (Identifiants non configurés dans .env)</div>
+                  <div className="text-[11px]">
+                    Code A2F généré : <strong className="font-mono text-emerald-600 dark:text-emerald-400 font-bold text-sm">{devSimulatedCode}</strong>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="flex items-center justify-between text-xs pt-2">

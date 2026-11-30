@@ -360,6 +360,37 @@ export const RootBackOffice: React.FC<RootBackOfficeProps> = ({
     }
   };
 
+  // Delete User Account linked to a tenant
+  const handleDeleteUser = async (user: TenantUser) => {
+    if (user.role === 'root') {
+      alert("Le compte Root Plateforme ne peut pas être supprimé.");
+      return;
+    }
+
+    const tenantObj = tenants.find(t => t.id === user.tenantId);
+    const tenantLabel = tenantObj ? `${tenantObj.name} (${tenantObj.tenantCode})` : user.tenantId;
+
+    if (!confirm(`Confirmez-vous la suppression définitive du compte utilisateur "${user.email}" (${user.name}) lié à l'organisation ${tenantLabel} ?\nCette action révoquera immédiatement tous ses accès.`)) {
+      return;
+    }
+
+    try {
+      const res = await fetch(`/api/root/users/${user.id}`, {
+        method: 'DELETE',
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Erreur lors de la suppression');
+      }
+
+      setUsers(prev => prev.filter(u => u.id !== user.id));
+      fetchAllRootData();
+      if (onRefreshData) onRefreshData();
+    } catch (err: any) {
+      alert(`Erreur : ${err.message}`);
+    }
+  };
+
   // Create User
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -983,15 +1014,26 @@ export const RootBackOffice: React.FC<RootBackOfficeProps> = ({
                           {u.department || 'Standard'}
                         </td>
                         <td className="py-3 px-4 text-right">
-                          <div className="flex items-center justify-end gap-1">
+                          <div className="flex items-center justify-end gap-1.5">
                             <button
                               onClick={() => handleResetUserPassword(u)}
                               className="px-2.5 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 text-xs font-bold hover:bg-amber-100 dark:hover:bg-amber-900/60 border border-amber-500/30 flex items-center gap-1 transition-colors"
                               title="Générer un jeton pour que l'utilisateur définisse son mot de passe"
                             >
                               <RefreshCw className="w-3 h-3" />
-                              Réinitialiser Password
+                              Réinitialiser
                             </button>
+
+                            {u.role !== 'root' && (
+                              <button
+                                onClick={() => handleDeleteUser(u)}
+                                className="px-2.5 py-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 text-xs font-bold hover:bg-rose-100 dark:hover:bg-rose-900/60 border border-rose-500/30 flex items-center gap-1 transition-colors"
+                                title="Supprimer définitivement ce compte collaborateur"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                Supprimer
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>

@@ -1055,6 +1055,7 @@ async function startServer() {
         `,
       }).catch(err => console.error('SMTP error:', err));
 
+      const isSmtpConfigured = Boolean(process.env.SMTP_USER && process.env.SMTP_PASS);
       return res.json({
         success: true,
         require2FA: true,
@@ -1066,6 +1067,8 @@ async function startServer() {
         tenantName: targetTenant.name,
         expiresInSeconds: 600,
         message: `Code A2F expédié avec succès à ${user.email}`,
+        smtpConfigured: isSmtpConfigured,
+        devSimulatedCode: !isSmtpConfigured ? code : undefined,
       });
     } catch (err: any) {
       console.error('Login error:', err);
@@ -1073,7 +1076,67 @@ async function startServer() {
     }
   });
 
-  // 2. Définition du mot de passe fort personnel par l'utilisateur (Activation ou Reset)
+  // 2. Demande de code A2F pour modification de mot de passe du Superviseur Root
+  app.post('/api/auth/request-root-reset-code', async (req: Request, res: Response) => {
+    try {
+      const { email } = req.body;
+      const cleanEmail = (email || '').trim().toLowerCase();
+      if (cleanEmail !== 'dzfleetai@gmail.com' && cleanEmail !== 'root@dzfleet.dz') {
+        return res.status(400).json({ error: "Cette procédure A2F est réservée exclusivement au compte Superviseur Root Plateforme." });
+      }
+
+      const rootUser = fleetDb.getTenantUserByEmail('dzfleetai@gmail.com') || fleetDb.getTenantUserByEmail('root@dzfleet.dz');
+      if (!rootUser) {
+        return res.status(404).json({ error: "Compte Root introuvable." });
+      }
+
+      const code = String(Math.floor(100000 + Math.random() * 900000));
+      const expiresAt = Date.now() + 10 * 60 * 1000; // 10 minutes
+
+      twoFactorPendingStore.set('root-reset-password', {
+        code,
+        role: 'root',
+        email: rootUser.email,
+        expiresAt,
+      });
+      twoFactorPendingStore.set(rootUser.email.toLowerCase() + '-reset', {
+        code,
+        role: 'root',
+        email: rootUser.email,
+        expiresAt,
+      });
+
+      console.log(`[A2F EMAIL] Code A2F généré pour modification de mot de passe Root (${rootUser.email}): ${code}`);
+
+      sendNotificationEmail({
+        to: rootUser.email,
+        subject: `[Dz-Fleet AI] Code A2F — Modification de Mot de Passe Root : ${code}`,
+        html: `
+          <div style="font-family: system-ui, sans-serif; max-width: 500px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 12px;">
+            <h2 style="color: #059669; margin: 0 0 12px;">Dz-Fleet AI — Mot de Passe Root</h2>
+            <p>Bonjour <strong>Superviseur Root</strong>,</p>
+            <p>Une demande de modification de votre mot de passe privé a été initiée.</p>
+            <div style="background: #ecfdf5; border: 2px dashed #059669; padding: 16px; text-align: center; border-radius: 8px; margin: 20px 0;">
+              <span style="font-size: 32px; font-weight: 800; letter-spacing: 6px; color: #047857;">${code}</span>
+            </div>
+            <p style="font-size: 13px; color: #64748b;">Code valable 10 minutes à usage unique.</p>
+          </div>
+        `,
+      }).catch(err => console.error('SMTP Error:', err));
+
+      const isSmtpConfigured = Boolean(process.env.SMTP_USER && process.env.SMTP_PASS);
+      return res.json({
+        success: true,
+        message: `Code A2F expédié avec succès à ${rootUser.email}`,
+        smtpConfigured: isSmtpConfigured,
+        devSimulatedCode: !isSmtpConfigured ? code : undefined,
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  // 3. Définition du mot de passe fort personnel par l'utilisateur (Activation ou Reset)
   app.post('/api/auth/setup-password', (req: Request, res: Response) => {
     try {
       const { email, tenantCode, tenantId, token, newPassword } = req.body;
@@ -1081,7 +1144,69 @@ async function startServer() {
         return res.status(400).json({ error: "L'email et le nouveau mot de passe sont requis." });
       }
 
-      // Résolution du tenant par code ou ID
+      const cleanEmail = email.trim().toLowerCase();
+      const isRoot = (tenantCode && String(tenantCode).toUpperCase() === 'ROOT') ||
+                     (tenantId && String(tenantId).toUpperCase() === 'ROOT') ||
+                     cleanEmail === 'dzfleetai@gmail.com' ||
+                     cleanEmail === 'root@dzfleet.dz';
+
+      if (isRoot) {
+        // Validation via code A2F pour Root
+        const pendingReset = twoFactorPendingStore.get('root-reset-password') ||
+                             twoFactorPendingStore.get('dzfleetai@gmail.com-reset') ||
+                             twoFactorPendingStore.get(cleanEmail + '-reset') ||
+                             twoFactorPendingStore.get('root') ||
+                             twoFactorPendingStore.get(cleanEmail);
+
+        if (!pendingReset || Date.now() > pendingReset.expiresAt) {
+          return res.status(400).json({
+            error: "Aucun code A2F valide en attente pour le compte Root. Veuillez cliquer sur 'Demander / Renvoyer Code A2F'.",
+          });
+        }
+
+        if (pendingReset.code !== String(token).trim()) {
+          return res.status(400).json({
+            error: `Code A2F incorrect. Veuillez vérifier le code à 6 chiffres expédié par email à ${cleanEmail}.`,
+          });
+        }
+
+        const rootUser = fleetDb.getTenantUserByEmail('dzfleetai@gmail.com') || fleetDb.getTenantUserByEmail('root@dzfleet.dz');
+        if (!rootUser) {
+          return res.status(404).json({ error: "Compte Root introuvable." });
+        }
+
+        const updatedUser = fleetDb.setTenantUserPassword(rootUser.email, 'platform-root', newPassword);
+
+        twoFactorPendingStore.delete('root-reset-password');
+        twoFactorPendingStore.delete('dzfleetai@gmail.com-reset');
+        twoFactorPendingStore.delete(cleanEmail + '-reset');
+        twoFactorPendingStore.delete(cleanEmail);
+
+        fleetDb.addActivityLog({
+          driverName: updatedUser.name,
+          vehiclePlate: 'SYSTÈME',
+          channel: 'internal_system',
+          type: 'mission',
+          title: 'Mot de Passe Root Modifié (Validation A2F)',
+          details: `Le mot de passe du Superviseur Root Plateforme (${updatedUser.email}) a été modifié avec succès via vérification A2F.`,
+          timestamp: new Date().toISOString(),
+          status: 'validated',
+          tenantId: 'platform-root',
+        });
+
+        return res.json({
+          success: true,
+          message: 'Votre mot de passe Root a été configuré avec succès ! Vous pouvez maintenant vous connecter.',
+          tenantCode: 'ROOT',
+          user: {
+            id: updatedUser.id,
+            email: updatedUser.email,
+            role: updatedUser.role,
+          },
+        });
+      }
+
+      // Résolution du tenant par code ou ID pour les utilisateurs standards
       const targetTenant = (tenantCode && fleetDb.getTenantByCode(tenantCode)) || 
                            (tenantId && fleetDb.getTenantById(tenantId)) ||
                            fleetDb.getTenantBySlug(tenantCode || tenantId || '');
@@ -1204,6 +1329,7 @@ async function startServer() {
         status: emailResult.success ? 'validated' : 'alert',
       });
 
+      const isSmtpConfigured = Boolean(process.env.SMTP_USER && process.env.SMTP_PASS);
       res.json({
         success: true,
         email: targetRole.email,
@@ -1212,6 +1338,8 @@ async function startServer() {
         expiresInSeconds: 600,
         emailDelivered: emailResult.success,
         message: `Code de validation A2F expédié à ${targetRole.email}`,
+        smtpConfigured: isSmtpConfigured,
+        devSimulatedCode: !isSmtpConfigured ? code : undefined,
       });
     } catch (err: any) {
       console.error('Error sending 2FA code:', err);
