@@ -101,17 +101,13 @@ export const Auth2FAModal: React.FC<Auth2FAModalProps> = ({
   const [step, setStep] = useState<'credentials' | '2fa' | 'setup_password'>('credentials');
   
   // Credentials Form (Code Organisation confidentiel au lieu d'une liste publique - Zero Discovery)
-  const [tenantCodeInput, setTenantCodeInput] = useState<string>(() => {
-    return currentTenant?.tenantCode || (currentTenant?.slug ? `${currentTenant.slug.toUpperCase()}-001` : 'SONATRACH-001');
-  });
-  const [emailInput, setEmailInput] = useState<string>('SuperAdmin@sonatrach.com');
-  const [passwordInput, setPasswordInput] = useState<string>('Algeria2026!');
+  const [tenantCodeInput, setTenantCodeInput] = useState<string>('');
+  const [emailInput, setEmailInput] = useState<string>('');
+  const [passwordInput, setPasswordInput] = useState<string>('');
   const [showPassword, setShowPassword] = useState<boolean>(false);
 
   // Setup / Reset Password Form (Politique de mots de passe forts)
-  const [setupTenantCode, setSetupTenantCode] = useState<string>(() => {
-    return currentTenant?.tenantCode || 'SONATRACH-001';
-  });
+  const [setupTenantCode, setSetupTenantCode] = useState<string>('');
   const [setupToken, setSetupToken] = useState<string>('');
   const [newPasswordInput, setNewPasswordInput] = useState<string>('');
   const [confirmPasswordInput, setConfirmPasswordInput] = useState<string>('');
@@ -133,7 +129,6 @@ export const Auth2FAModal: React.FC<Auth2FAModalProps> = ({
   // Keep tenant updated
   useEffect(() => {
     if (currentTenant?.tenantCode) {
-      setTenantCodeInput(currentTenant.tenantCode);
       setSetupTenantCode(currentTenant.tenantCode);
     }
   }, [currentTenant]);
@@ -222,9 +217,6 @@ export const Auth2FAModal: React.FC<Auth2FAModalProps> = ({
         break;
       case 'controller':
         setEmailInput('ControleurGestion@sonatrach.com');
-        break;
-      case 'driver':
-        setEmailInput('chauffeur.belkacem@sonatrach.com');
         break;
     }
     setPasswordInput('Algeria2026!');
@@ -479,10 +471,7 @@ export const Auth2FAModal: React.FC<Auth2FAModalProps> = ({
           <form onSubmit={handleCredentialsSubmit} className="p-6 space-y-4">
             
             {/* Quick Demo Role Selector Pills */}
-            <div className="space-y-1.5 pb-2 border-b border-slate-100 dark:border-slate-800">
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                ⚡ Raccourcis Rapides Démo (Code + Profils) :
-              </label>
+            <div className="pb-2 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-1.5 flex-wrap">
                 <button
                   type="button"
@@ -511,13 +500,6 @@ export const Auth2FAModal: React.FC<Auth2FAModalProps> = ({
                   className="px-2 py-1 rounded-lg text-xs font-semibold bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border border-sky-500/20 hover:bg-sky-100"
                 >
                   Contrôleur Gestion
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleQuickDemoSelect('driver')}
-                  className="px-2 py-1 rounded-lg text-xs font-semibold bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border border-indigo-500/20 hover:bg-indigo-100"
-                >
-                  Chauffeur
                 </button>
                 <button
                   type="button"

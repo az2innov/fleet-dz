@@ -128,15 +128,13 @@ export default function App() {
       } catch {}
     }
     return {
-      id: 'usr-1',
-      name: 'Amine Benzerga (Super Admin)',
-      email: 'admin@sonatrach-dz.com',
+      id: 'usr-guest',
+      name: 'Session Non Connectée',
+      email: '',
       role: 'super_admin',
-      tenantId: 'tenant-sonatrach',
-      tenantName: 'Sonatrach - DP Hassi Messaoud',
       twoFactorEnabled: true,
-      twoFactorVerified: true,
-      department: "Direction des Systèmes d'Information (DSI Sonatrach)",
+      twoFactorVerified: false,
+      department: 'Plateforme Verrouillée (Loi 18-07)',
     };
   });
   const [is2FAModalOpen, setIs2FAModalOpen] = useState(false);
