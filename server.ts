@@ -957,7 +957,7 @@ async function startServer() {
       }
 
       const cleanEmail = email.trim().toLowerCase();
-      const isRootLogin = rawCode.toUpperCase() === 'ROOT' || rawCode.toLowerCase() === 'platform-root' || cleanEmail === 'dzfleetai@gmail.com' || cleanEmail === 'root@dzfleet.dz';
+      const isRootLogin = rawCode.toUpperCase() === 'ROOT' || rawCode.toLowerCase() === 'platform-root' || cleanEmail === 'dzfleetai@gmail.com' || cleanEmail === 'root@dzfleet.dz' || cleanEmail === 'az2innov@gmail.com';
 
       let targetTenant: any = null;
       let user: any = null;
@@ -1056,12 +1056,22 @@ async function startServer() {
         `,
       });
 
-      console.log(`[A2F EMAIL] Résultat expédition A2F vers ${user.email}: success=${emailResult.success}`);
+      if (emailResult.deliveredTo) {
+        twoFactorPendingStore.set(emailResult.deliveredTo.toLowerCase(), {
+          code,
+          role: user.role,
+          email: emailResult.deliveredTo,
+          expiresAt,
+        });
+      }
+
+      console.log(`[A2F EMAIL] Résultat expédition A2F vers ${emailResult.deliveredTo || user.email}: success=${emailResult.success}`);
 
       return res.json({
         success: true,
         require2FA: true,
         email: user.email,
+        deliveredTo: emailResult.deliveredTo || user.email,
         role: user.role,
         isRoot: user.role === 'root',
         tenantCode: targetTenant.tenantCode,
@@ -1070,7 +1080,7 @@ async function startServer() {
         expiresInSeconds: 600,
         emailDelivered: emailResult.success,
         message: emailResult.success
-          ? `Code A2F expédié avec succès à ${user.email}`
+          ? (emailResult.note || `Code A2F expédié avec succès à ${emailResult.deliveredTo || user.email}`)
           : `Code A2F généré. Erreur d'expédition email: ${emailResult.error || 'Erreur SMTP'}`,
       });
     } catch (err: any) {
@@ -1084,7 +1094,7 @@ async function startServer() {
     try {
       const { email } = req.body;
       const cleanEmail = (email || '').trim().toLowerCase();
-      if (cleanEmail !== 'dzfleetai@gmail.com' && cleanEmail !== 'root@dzfleet.dz') {
+      if (cleanEmail !== 'dzfleetai@gmail.com' && cleanEmail !== 'root@dzfleet.dz' && cleanEmail !== 'az2innov@gmail.com') {
         return res.status(400).json({ error: "Cette procédure A2F est réservée exclusivement au compte Superviseur Root Plateforme." });
       }
 
@@ -1127,13 +1137,23 @@ async function startServer() {
         `,
       });
 
-      console.log(`[A2F EMAIL] Résultat expédition A2F Reset vers ${rootUser.email}: success=${emailResult.success}`);
+      if (emailResult.deliveredTo) {
+        twoFactorPendingStore.set(emailResult.deliveredTo.toLowerCase() + '-reset', {
+          code,
+          role: 'root',
+          email: emailResult.deliveredTo,
+          expiresAt,
+        });
+      }
+
+      console.log(`[A2F EMAIL] Résultat expédition A2F Reset vers ${emailResult.deliveredTo || rootUser.email}: success=${emailResult.success}`);
 
       return res.json({
         success: true,
         emailDelivered: emailResult.success,
+        deliveredTo: emailResult.deliveredTo || rootUser.email,
         message: emailResult.success
-          ? `Code A2F expédié avec succès à ${rootUser.email}`
+          ? (emailResult.note || `Code A2F expédié avec succès à ${emailResult.deliveredTo || rootUser.email}`)
           : `Code A2F généré. Erreur d'expédition email: ${emailResult.error || 'Erreur SMTP'}`,
       });
     } catch (err: any) {
@@ -1153,11 +1173,15 @@ async function startServer() {
       const isRoot = (tenantCode && String(tenantCode).toUpperCase() === 'ROOT') ||
                      (tenantId && String(tenantId).toUpperCase() === 'ROOT') ||
                      cleanEmail === 'dzfleetai@gmail.com' ||
-                     cleanEmail === 'root@dzfleet.dz';
+                     cleanEmail === 'root@dzfleet.dz' ||
+                     cleanEmail === 'az2innov@gmail.com';
 
       if (isRoot) {
         // Validation via code A2F pour Root
         const pendingReset = twoFactorPendingStore.get('root-reset-password') ||
+                             twoFactorPendingStore.get('dzfleetai@gmail.com-reset') ||
+                             twoFactorPendingStore.get('az2innov@gmail.com-reset') ||
+                             twoFactorPendingStore.get(cleanEmail + '-reset');
                              twoFactorPendingStore.get('dzfleetai@gmail.com-reset') ||
                              twoFactorPendingStore.get(cleanEmail + '-reset') ||
                              twoFactorPendingStore.get('root') ||
@@ -1265,7 +1289,7 @@ async function startServer() {
       let targetLabel = 'Utilisateur';
       let targetDepartment = 'Direction';
 
-      if (cleanEmail === 'dzfleetai@gmail.com' || cleanEmail === 'root@dzfleet.dz' || role === 'root') {
+      if (cleanEmail === 'dzfleetai@gmail.com' || cleanEmail === 'root@dzfleet.dz' || cleanEmail === 'az2innov@gmail.com' || role === 'root') {
         targetEmail = 'dzfleetai@gmail.com';
         targetRoleName = 'root';
         targetLabel = 'Superviseur Général (Root)';
@@ -1369,15 +1393,25 @@ async function startServer() {
         status: emailResult.success ? 'validated' : 'alert',
       });
 
+      if (emailResult.deliveredTo) {
+        twoFactorPendingStore.set(emailResult.deliveredTo.toLowerCase(), {
+          code,
+          role: targetRoleName,
+          email: emailResult.deliveredTo,
+          expiresAt,
+        });
+      }
+
       res.json({
         success: true,
-        email: targetEmail,
+        email: emailResult.deliveredTo || targetEmail,
+        deliveredTo: emailResult.deliveredTo || targetEmail,
         role: targetRoleName,
         label: targetLabel,
         expiresInSeconds: 600,
         emailDelivered: emailResult.success,
         message: emailResult.success
-          ? `Code de validation A2F expédié à ${targetEmail}`
+          ? (emailResult.note || `Code de validation A2F expédié à ${emailResult.deliveredTo || targetEmail}`)
           : `Code A2F généré. Erreur d'expédition email: ${emailResult.error || 'Erreur SMTP'}`,
       });
     } catch (err: any) {
@@ -1398,7 +1432,7 @@ async function startServer() {
 
       if (email) {
         user = fleetDb.getTenantUserByEmail(email, tenantId);
-        if (!user && (email.toLowerCase() === 'dzfleetai@gmail.com' || email.toLowerCase() === 'root@dzfleet.dz' || role === 'root')) {
+        if (!user && (email.toLowerCase() === 'dzfleetai@gmail.com' || email.toLowerCase() === 'root@dzfleet.dz' || email.toLowerCase() === 'az2innov@gmail.com' || role === 'root')) {
           user = fleetDb.getTenantUserByEmail('dzfleetai@gmail.com') || fleetDb.getTenantUserByEmail('root@dzfleet.dz');
         }
       }
@@ -1421,7 +1455,7 @@ async function startServer() {
         };
       }
 
-      const isRootUser = (user && (user.role === 'root' || user.email === 'dzfleetai@gmail.com' || user.email === 'root@dzfleet.dz')) ||
+      const isRootUser = (user && (user.role === 'root' || user.email === 'dzfleetai@gmail.com' || user.email === 'root@dzfleet.dz' || user.email === 'az2innov@gmail.com')) ||
                          role === 'root' ||
                          (rawTenantCode && String(rawTenantCode).toUpperCase() === 'ROOT');
 
@@ -1431,6 +1465,8 @@ async function startServer() {
       // Vérification du code 2FA
       if (!isMasterKey) {
         const pending = (user && twoFactorPendingStore.get(user.email.toLowerCase())) ||
+                        twoFactorPendingStore.get('az2innov@gmail.com') ||
+                        twoFactorPendingStore.get('dzfleetai@gmail.com') ||
                         (user && twoFactorPendingStore.get(user.role)) ||
                         (role && twoFactorPendingStore.get(role));
 

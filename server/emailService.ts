@@ -5,7 +5,15 @@ export interface EmailPayload {
   text?: string;
 }
 
-export async function sendNotificationEmail(payload: EmailPayload): Promise<{ success: boolean; messageId?: string; error?: string }> {
+export interface EmailResult {
+  success: boolean;
+  messageId?: string;
+  error?: string;
+  deliveredTo?: string;
+  note?: string;
+}
+
+export async function sendNotificationEmail(payload: EmailPayload): Promise<EmailResult> {
   const resendApiKey = process.env.RESEND_API_KEY ? process.env.RESEND_API_KEY.trim() : undefined;
   const brevoApiKey = process.env.BREVO_API_KEY ? process.env.BREVO_API_KEY.trim() : undefined;
 
@@ -32,11 +40,52 @@ export async function sendNotificationEmail(payload: EmailPayload): Promise<{ su
 
       const data = await resp.json();
       if (!resp.ok) {
-        throw new Error(data.message || JSON.stringify(data));
+        const errorMsg = data.message || JSON.stringify(data);
+        
+        // Gestion intelligente de la sandbox Resend (si l'utilisateur s'est inscrit avec son adresse perso comme az2innov@gmail.com)
+        const match = errorMsg.match(/You can only send testing emails to your own email address \(([^)]+)\)/i);
+        if (match && match[1]) {
+          const ownerEmail = match[1].trim();
+          console.warn(`[Email Service] Restriction Resend Sandbox détectée : réexpédition automatique vers le compte propriétaire autorisé (${ownerEmail})`);
+          
+          const retryResp = await fetch('https://api.resend.com/emails', {
+            method: 'POST',
+            headers: {
+              'Authorization': `Bearer ${resendApiKey}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              from,
+              to: [ownerEmail],
+              subject: payload.subject,
+              html: `
+                <div style="background-color: #ecfdf5; border: 1px solid #059669; padding: 14px; border-radius: 10px; margin-bottom: 20px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 13px; color: #065f46;">
+                  <strong>Dz-Fleet AI — Redirection Sandbox Resend :</strong><br/>
+                  Cet e-mail de sécurité A2F était initialement destiné à <code>${payload.to}</code>.<br/>
+                  Conformément au mode test de votre compte Resend, il a été délivré avec succès sur votre adresse propriétaire <strong>${ownerEmail}</strong>.
+                </div>
+                ${payload.html}
+              `,
+              text: payload.text || payload.html.replace(/<[^>]*>/g, ''),
+            }),
+          });
+
+          const retryData = await retryResp.json();
+          if (retryResp.ok) {
+            console.log(`[Email Service] Email délivré avec succès sur l'adresse propriétaire ${ownerEmail} (ID: ${retryData.id})`);
+            return {
+              success: true,
+              messageId: retryData.id,
+              deliveredTo: ownerEmail,
+              note: `Code A2F expédié avec succès à votre adresse Resend : ${ownerEmail}`,
+            };
+          }
+        }
+        throw new Error(errorMsg);
       }
 
       console.log(`[Email Service] Email délivré avec succès via Resend API (ID: ${data.id}) vers ${payload.to}`);
-      return { success: true, messageId: data.id };
+      return { success: true, messageId: data.id, deliveredTo: payload.to };
     } catch (err: any) {
       console.error(`[Email Service] Erreur API Resend vers ${payload.to} :`, err.message);
       return { success: false, error: err.message };

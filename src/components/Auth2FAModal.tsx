@@ -266,14 +266,14 @@ export const Auth2FAModal: React.FC<Auth2FAModalProps> = ({
       }
 
       // Credentials verified! Proceed to 2FA Step
-      setPendingEmail(data.email);
+      setPendingEmail(data.deliveredTo || data.email);
       setPendingRole(data.role);
       setPendingTenantName(data.tenantName);
       if (data.emailDelivered === false) {
-        setErrorMsg(`Le serveur a généré le code, mais le relais SMTP a retourné : ${data.message}`);
+        setErrorMsg(`Le serveur a généré le code, mais le relais d'expédition a retourné : ${data.message}`);
         setEmailSuccessMsg(null);
       } else {
-        setEmailSuccessMsg(data.message || `Code A2F expédié à ${data.email}`);
+        setEmailSuccessMsg(data.message || `Code A2F expédié à ${data.deliveredTo || data.email}`);
       }
       setStep('2fa');
       setTotpCode('');
@@ -414,10 +414,10 @@ export const Auth2FAModal: React.FC<Auth2FAModalProps> = ({
       const data = await res.json();
       if (res.ok) {
         if (data.emailDelivered === false) {
-          setErrorMsg(`Le relais SMTP a retourné une erreur : ${data.message}`);
+          setErrorMsg(`Le relais d'expédition a retourné une erreur : ${data.message}`);
           setEmailSuccessMsg(null);
         } else {
-          setEmailSuccessMsg(`Un nouveau code A2F a été expédié à ${pendingEmail}`);
+          setEmailSuccessMsg(data.message || `Un nouveau code A2F a été expédié à ${data.deliveredTo || pendingEmail}`);
         }
       } else {
         setErrorMsg(data.error || 'Erreur lors du renvoi du code');
