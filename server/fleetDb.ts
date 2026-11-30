@@ -403,7 +403,7 @@ export class FleetDatabase {
     {
       id: 'usr-root-1',
       tenantId: 'platform-root',
-      email: 'root@dzfleet.dz',
+      email: 'dzfleetai@gmail.com',
       name: 'Superviseur Root Plateforme',
       role: 'root',
       department: 'Direction Générale & Infrastructure Dz-Fleet',

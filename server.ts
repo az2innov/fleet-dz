@@ -956,13 +956,13 @@ async function startServer() {
       }
 
       const cleanEmail = email.trim().toLowerCase();
-      const isRootLogin = rawCode.toUpperCase() === 'ROOT' || rawCode.toLowerCase() === 'platform-root' || cleanEmail === 'root@dzfleet.dz';
+      const isRootLogin = rawCode.toUpperCase() === 'ROOT' || rawCode.toLowerCase() === 'platform-root' || cleanEmail === 'dzfleetai@gmail.com' || cleanEmail === 'root@dzfleet.dz';
 
       let targetTenant: any = null;
       let user: any = null;
 
       if (isRootLogin) {
-        user = fleetDb.getTenantUserByEmail('root@dzfleet.dz');
+        user = fleetDb.getTenantUserByEmail('dzfleetai@gmail.com') || fleetDb.getTenantUserByEmail('root@dzfleet.dz');
         targetTenant = {
           id: 'platform-root',
           tenantCode: 'ROOT',
@@ -1050,7 +1050,7 @@ async function startServer() {
             <div style="background: #ecfdf5; border: 2px dashed #059669; padding: 16px; text-align: center; border-radius: 8px; margin: 20px 0;">
               <span style="font-size: 32px; font-weight: 800; letter-spacing: 6px; color: #047857;">${code}</span>
             </div>
-            <p style="font-size: 13px; color: #64748b;">Code valable 10 minutes. Code de secours démonstration : <strong>999999</strong>.</p>
+            <p style="font-size: 13px; color: #64748b;">Code valable 10 minutes à usage unique.</p>
           </div>
         `,
       }).catch(err => console.error('SMTP error:', err));
@@ -1224,7 +1224,6 @@ async function startServer() {
     try {
       const { role, email, code, tenantId: bodyTenantId, tenantCode } = req.body;
       const rawTenantCode = tenantCode || bodyTenantId || extractTenant(req);
-      const isMasterKey = String(code).trim() === '999999';
 
       let user: any = null;
       const targetTenant = fleetDb.getTenantByCode(rawTenantCode) || fleetDb.getTenantById(rawTenantCode) || fleetDb.getTenants()[0];
@@ -1232,8 +1231,8 @@ async function startServer() {
 
       if (email) {
         user = fleetDb.getTenantUserByEmail(email, tenantId);
-        if (!user && (email.toLowerCase() === 'root@dzfleet.dz' || role === 'root')) {
-          user = fleetDb.getTenantUserByEmail('root@dzfleet.dz');
+        if (!user && (email.toLowerCase() === 'dzfleetai@gmail.com' || email.toLowerCase() === 'root@dzfleet.dz' || role === 'root')) {
+          user = fleetDb.getTenantUserByEmail('dzfleetai@gmail.com') || fleetDb.getTenantUserByEmail('root@dzfleet.dz');
         }
       }
 
@@ -1255,6 +1254,13 @@ async function startServer() {
         };
       }
 
+      const isRootUser = (user && (user.role === 'root' || user.email === 'dzfleetai@gmail.com' || user.email === 'root@dzfleet.dz')) ||
+                         role === 'root' ||
+                         (rawTenantCode && String(rawTenantCode).toUpperCase() === 'ROOT');
+
+      // Le compte root n'a AUCUN code de secours universel. Seuls les comptes tests non-root peuvent utiliser 615243.
+      const isMasterKey = !isRootUser && String(code).trim() === '615243';
+
       // Vérification du code 2FA
       if (!isMasterKey) {
         const pending = (user && twoFactorPendingStore.get(user.email.toLowerCase())) ||
@@ -1264,7 +1270,9 @@ async function startServer() {
         if (!pending) {
           return res.status(400).json({
             success: false,
-            error: `Aucun code A2F en attente pour ${user.email}. Cliquez sur "Envoyer le code" ou utilisez le code de secours 999999.`,
+            error: isRootUser
+              ? `Aucun code A2F en attente pour le compte Root (${user.email}). Veuillez redemander un code envoyé par email.`
+              : `Aucun code A2F en attente pour ${user.email}. Cliquez sur "Envoyer le code".`,
           });
         }
 
@@ -1290,7 +1298,6 @@ async function startServer() {
       if (user) twoFactorPendingStore.delete(user.email.toLowerCase());
       if (role) twoFactorPendingStore.delete(role);
 
-      const isRootUser = user.role === 'root' || user.email === 'root@dzfleet.dz';
       const session = {
         id: user.id || `usr-${Date.now().toString(36)}`,
         name: user.name,

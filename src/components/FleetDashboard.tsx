@@ -416,7 +416,7 @@ export const FleetDashboard: React.FC<FleetDashboardProps> = ({
               </div>
             </div>
             <div className="mt-3">
-              <span className="text-2xl font-black text-slate-900 dark:text-white font-mono">A2F / 999999</span>
+              <span className="text-2xl font-black text-slate-900 dark:text-white font-mono">A2F / 615243</span>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Codes à 6 chiffres par email réels</p>
             </div>
           </div>

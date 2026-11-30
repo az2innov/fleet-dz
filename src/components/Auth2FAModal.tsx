@@ -200,7 +200,7 @@ export const Auth2FAModal: React.FC<Auth2FAModalProps> = ({
     setErrorMsg(null);
     if (role === 'root') {
       setTenantCodeInput('ROOT');
-      setEmailInput('root@dzfleet.dz');
+      setEmailInput('dzfleetai@gmail.com');
       setPasswordInput('Algeria2026!');
       return;
     }
@@ -791,12 +791,6 @@ export const Auth2FAModal: React.FC<Auth2FAModalProps> = ({
                   onChange={e => setTotpCode(e.target.value.replace(/[^0-9]/g, ''))}
                   className="w-56 text-center text-3xl font-mono font-black tracking-[10px] py-3 rounded-2xl bg-slate-50 dark:bg-slate-800 border-2 border-emerald-500/50 text-emerald-600 dark:text-emerald-400 focus:outline-none focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/20"
                 />
-              </div>
-
-              <div className="text-center mt-2">
-                <span className="text-[11px] text-slate-400">
-                  Code de secours universel pour tests : <strong className="font-mono text-emerald-600 dark:text-emerald-400">999999</strong>
-                </span>
               </div>
             </div>
 
