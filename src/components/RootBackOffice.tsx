@@ -97,7 +97,7 @@ export const RootBackOffice: React.FC<RootBackOfficeProps> = ({
   const [restoreStatusMsg, setRestoreStatusMsg] = useState<string | null>(null);
   const [isRestoring, setIsRestoring] = useState(false);
 
-  // Form states for New Tenant (Manuel, sans création automatique des comptes)
+  // Form states for New Tenant (Configuration de l'organisation sans les comptes utilisateurs)
   const [newTenantForm, setNewTenantForm] = useState({
     name: '',
     slug: '',
@@ -113,13 +113,7 @@ export const RootBackOffice: React.FC<RootBackOfficeProps> = ({
     brandColor: '#059669',
     plan: 'enterprise' as const,
 
-    // 1. Société & Gestionnaire du Parc
-    fleetManagerName: '',
-    fleetManagerLandline: '',
-    fleetManagerMobile: '',
-    fleetManagerEmail: '',
-
-    // 2. Assurance Flotte
+    // Références Assurance Flotte & Incidents
     insuranceName: 'CAAT',
     insuranceAddress: '',
     insurancePhone: '',
@@ -127,16 +121,12 @@ export const RootBackOffice: React.FC<RootBackOfficeProps> = ({
     insurancePolicyNumber: '',
     insuranceDeclarationMethod: 'distance' as InsuranceDeclarationMethod,
 
-    // 3. Service Maintenance
+    // Organisation Service de Maintenance
     maintenanceType: 'interne' as MaintenanceServiceType,
     maintenanceAddress: '',
-    maintenanceLeadName: '',
-    maintenanceLandline: '',
-    maintenanceMobile: '',
-    maintenanceEmail: '',
   });
 
-  // Form state for New User
+  // Form state for New User (Super Admin, Resp. Parc, Resp. Maintenance, Contrôleur de Gestion)
   const [newUserForm, setNewUserForm] = useState({
     tenantId: 'tenant-sonatrach',
     email: '',
@@ -144,6 +134,8 @@ export const RootBackOffice: React.FC<RootBackOfficeProps> = ({
     role: 'super_admin' as UserRole,
     department: '',
     phone: '',
+    mobilePhone: '',
+    landlinePhone: '',
   });
 
   // Fetch all Root data
@@ -218,13 +210,7 @@ export const RootBackOffice: React.FC<RootBackOfficeProps> = ({
         brandColor: newTenantForm.brandColor,
         plan: newTenantForm.plan,
 
-        // 1. Gestionnaire du Parc
-        fleetManagerName: newTenantForm.fleetManagerName,
-        fleetManagerLandline: newTenantForm.fleetManagerLandline,
-        fleetManagerMobile: newTenantForm.fleetManagerMobile,
-        fleetManagerEmail: newTenantForm.fleetManagerEmail,
-
-        // 2. Assurance Flotte
+        // Références Assurance Flotte
         insuranceName: newTenantForm.insuranceName,
         insuranceAddress: newTenantForm.insuranceAddress,
         insurancePhone: newTenantForm.insurancePhone,
@@ -232,13 +218,9 @@ export const RootBackOffice: React.FC<RootBackOfficeProps> = ({
         insurancePolicyNumber: newTenantForm.insurancePolicyNumber,
         insuranceDeclarationMethod: newTenantForm.insuranceDeclarationMethod,
 
-        // 3. Service Maintenance
+        // Organisation Maintenance de la Société
         maintenanceType: newTenantForm.maintenanceType,
         maintenanceAddress: newTenantForm.maintenanceAddress,
-        maintenanceLeadName: newTenantForm.maintenanceLeadName,
-        maintenanceLandline: newTenantForm.maintenanceLandline,
-        maintenanceMobile: newTenantForm.maintenanceMobile,
-        maintenanceEmail: newTenantForm.maintenanceEmail,
       };
 
       const res = await fetch('/api/root/tenants', {
@@ -662,95 +644,149 @@ export const RootBackOffice: React.FC<RootBackOfficeProps> = ({
                       )}
                     </div>
 
-                    {/* 3 Départements / Contacts Clés */}
-                    <div className="space-y-2 mb-3">
-                      {/* 1. Gestionnaire de Parc */}
-                      <div className="bg-blue-50/60 dark:bg-blue-950/20 rounded-xl p-2.5 border border-blue-200/60 dark:border-blue-900/40 text-xs">
-                        <div className="flex items-center justify-between mb-1">
-                          <span className="font-bold text-blue-900 dark:text-blue-300 text-[11px] flex items-center gap-1">
-                            <Car className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                            Gestionnaire de Parc
-                          </span>
-                        </div>
-                        <div className="font-semibold text-slate-800 dark:text-slate-200 text-[11px]">
-                          {t.fleetManagerName || 'Non assigné'}
-                        </div>
-                        <div className="flex items-center gap-2 mt-1 text-[10px] text-slate-500 dark:text-slate-400 flex-wrap">
-                          {(t.fleetManagerMobile || t.fleetManagerLandline) && (
-                            <span className="flex items-center gap-1 font-mono">
-                              <Smartphone className="w-3 h-3 text-blue-500" />
-                              {t.fleetManagerMobile || t.fleetManagerLandline}
-                            </span>
-                          )}
-                          {t.fleetManagerEmail && (
-                            <span className="flex items-center gap-1 truncate max-w-[170px]" title={t.fleetManagerEmail}>
-                              <Mail className="w-3 h-3 text-blue-500" />
-                              {t.fleetManagerEmail}
-                            </span>
-                          )}
-                        </div>
-                      </div>
+                    {/* Synchronisation avec les Comptes d'Encadrement du Tenant */}
+                    {(() => {
+                      const tenantUsers = users.filter(u => u.tenantId === t.id);
+                      const fleetMgr = tenantUsers.find(u => u.role === 'fleet_manager');
+                      const maintLead = tenantUsers.find(u => u.role === 'maintenance_lead');
+                      const superAdm = tenantUsers.find(u => u.role === 'super_admin');
+                      const controller = tenantUsers.find(u => u.role === 'controller');
 
-                      {/* 2. Assurance Flotte & Sinistres */}
-                      <div className="bg-amber-50/60 dark:bg-amber-950/20 rounded-xl p-2.5 border border-amber-200/60 dark:border-amber-900/40 text-xs">
-                        <div className="flex items-center justify-between mb-1">
-                          <span className="font-bold text-amber-900 dark:text-amber-300 text-[11px] flex items-center gap-1">
-                            <ShieldCheck className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                            Assurance & Sinistres
-                          </span>
-                          <span className="text-[9px] uppercase font-bold px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-300">
-                            {t.insuranceDeclarationMethod === 'distance' ? 'À distance' : t.insuranceDeclarationMethod === 'presence' ? 'Présence' : 'Mixte'}
-                          </span>
-                        </div>
-                        <div className="font-semibold text-slate-800 dark:text-slate-200 text-[11px] flex items-center justify-between">
-                          <span>{t.insuranceName || 'Assurance non renseignée'}</span>
-                          {t.insurancePolicyNumber && (
-                            <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400">N° {t.insurancePolicyNumber}</span>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-2 mt-1 text-[10px] text-slate-500 dark:text-slate-400 flex-wrap">
-                          {t.insuranceContactName && (
-                            <span>Resp: {t.insuranceContactName}</span>
-                          )}
-                          {t.insurancePhone && (
-                            <span className="flex items-center gap-1 font-mono">
-                              <Phone className="w-3 h-3 text-amber-500" />
-                              {t.insurancePhone}
-                            </span>
-                          )}
-                        </div>
-                      </div>
+                      return (
+                        <div className="space-y-2 mb-3">
+                          {/* 1. Références Assurance Flotte & Sinistres */}
+                          <div className="bg-amber-50/60 dark:bg-amber-950/20 rounded-xl p-2.5 border border-amber-200/60 dark:border-amber-900/40 text-xs">
+                            <div className="flex items-center justify-between mb-1">
+                              <span className="font-bold text-amber-900 dark:text-amber-300 text-[11px] flex items-center gap-1">
+                                <ShieldCheck className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                                Assurance Flotte & Sinistres
+                              </span>
+                              <span className="text-[9px] uppercase font-bold px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-300">
+                                {t.insuranceDeclarationMethod === 'distance' ? 'À distance' : t.insuranceDeclarationMethod === 'presence' ? 'Présence' : 'Mixte'}
+                              </span>
+                            </div>
+                            <div className="font-semibold text-slate-800 dark:text-slate-200 text-[11px] flex items-center justify-between">
+                              <span>{t.insuranceName || 'Assurance non renseignée'}</span>
+                              {t.insurancePolicyNumber && (
+                                <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400">N° {t.insurancePolicyNumber}</span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2 mt-1 text-[10px] text-slate-500 dark:text-slate-400 flex-wrap">
+                              {t.insuranceContactName && (
+                                <span>Contact: {t.insuranceContactName}</span>
+                              )}
+                              {t.insurancePhone && (
+                                <span className="flex items-center gap-1 font-mono">
+                                  <Phone className="w-3 h-3 text-amber-500" />
+                                  {t.insurancePhone}
+                                </span>
+                              )}
+                            </div>
+                          </div>
 
-                      {/* 3. Service Maintenance */}
-                      <div className="bg-emerald-50/60 dark:bg-emerald-950/20 rounded-xl p-2.5 border border-emerald-200/60 dark:border-emerald-900/40 text-xs">
-                        <div className="flex items-center justify-between mb-1">
-                          <span className="font-bold text-emerald-900 dark:text-emerald-300 text-[11px] flex items-center gap-1">
-                            <Wrench className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                            Service Maintenance
-                          </span>
-                          <span className="text-[9px] uppercase font-bold px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300">
-                            {t.maintenanceType || 'interne'}
-                          </span>
+                          {/* 2. Organisation Maintenance de l'Entreprise */}
+                          <div className="bg-purple-50/60 dark:bg-purple-950/20 rounded-xl p-2.5 border border-purple-200/60 dark:border-purple-900/40 text-xs">
+                            <div className="flex items-center justify-between mb-1">
+                              <span className="font-bold text-purple-900 dark:text-purple-300 text-[11px] flex items-center gap-1">
+                                <Wrench className="w-3.5 h-3.5 text-purple-600 shrink-0" />
+                                Service Maintenance Société
+                              </span>
+                              <span className="text-[9px] uppercase font-bold px-1.5 py-0.5 rounded bg-purple-100 dark:bg-purple-900/60 text-purple-800 dark:text-purple-300">
+                                {t.maintenanceType || 'interne'}
+                              </span>
+                            </div>
+                            {t.maintenanceAddress ? (
+                              <div className="text-[11px] text-slate-700 dark:text-slate-300 flex items-start gap-1">
+                                <MapPin className="w-3.5 h-3.5 text-purple-500 shrink-0 mt-0.5" />
+                                <span className="truncate leading-tight">{t.maintenanceAddress}</span>
+                              </div>
+                            ) : (
+                              <div className="text-[11px] text-slate-400">Atelier non renseigné</div>
+                            )}
+                          </div>
+
+                          {/* 3. Pôle Encadrement & Comptes Utilisateurs */}
+                          <div className="bg-slate-50/80 dark:bg-slate-800/50 rounded-xl p-2.5 border border-slate-200/70 dark:border-slate-700/60 text-xs space-y-1.5">
+                            <div className="flex items-center justify-between">
+                              <span className="font-bold text-slate-900 dark:text-white text-[11px] flex items-center gap-1">
+                                <Users className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                Comptes d'Encadrement Assignés
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedTenantFilter(t.id);
+                                  setActiveSubTab('users');
+                                }}
+                                className="text-[10px] text-emerald-600 dark:text-emerald-400 hover:underline font-bold"
+                              >
+                                Gérer ({tenantUsers.filter(u => u.role !== 'driver').length})
+                              </button>
+                            </div>
+
+                            {/* Ligne Gestionnaire de Parc */}
+                            <div className="flex items-center justify-between text-[11px] pt-1 border-t border-slate-200/50 dark:border-slate-700/40">
+                              <span className="text-slate-600 dark:text-slate-400 flex items-center gap-1">
+                                <Car className="w-3 h-3 text-blue-500" />
+                                Resp. Parc :
+                              </span>
+                              {fleetMgr ? (
+                                <span className="font-semibold text-slate-800 dark:text-slate-200 truncate max-w-[150px]" title={`${fleetMgr.name} • ${fleetMgr.mobilePhone || fleetMgr.phone || ''} • ${fleetMgr.email}`}>
+                                  {fleetMgr.name}
+                                </span>
+                              ) : (
+                                <span className="text-[10px] text-amber-600 dark:text-amber-400 italic">Non créé</span>
+                              )}
+                            </div>
+
+                            {/* Ligne Responsable Maintenance */}
+                            <div className="flex items-center justify-between text-[11px]">
+                              <span className="text-slate-600 dark:text-slate-400 flex items-center gap-1">
+                                <Wrench className="w-3 h-3 text-amber-500" />
+                                Resp. Maint. :
+                              </span>
+                              {maintLead ? (
+                                <span className="font-semibold text-slate-800 dark:text-slate-200 truncate max-w-[150px]" title={`${maintLead.name} • ${maintLead.mobilePhone || maintLead.phone || ''} • ${maintLead.email}`}>
+                                  {maintLead.name}
+                                </span>
+                              ) : (
+                                <span className="text-[10px] text-amber-600 dark:text-amber-400 italic">Non créé</span>
+                              )}
+                            </div>
+
+                            {/* Ligne Super Admin */}
+                            <div className="flex items-center justify-between text-[11px]">
+                              <span className="text-slate-600 dark:text-slate-400 flex items-center gap-1">
+                                <ShieldCheck className="w-3 h-3 text-rose-500" />
+                                Super Admin :
+                              </span>
+                              {superAdm ? (
+                                <span className="font-semibold text-slate-800 dark:text-slate-200 truncate max-w-[150px]" title={`${superAdm.name} • ${superAdm.email}`}>
+                                  {superAdm.name}
+                                </span>
+                              ) : (
+                                <span className="text-[10px] text-amber-600 dark:text-amber-400 italic">Non créé</span>
+                              )}
+                            </div>
+
+                            {/* Ligne Contrôleur de Gestion */}
+                            <div className="flex items-center justify-between text-[11px]">
+                              <span className="text-slate-600 dark:text-slate-400 flex items-center gap-1">
+                                <FileSpreadsheet className="w-3 h-3 text-sky-500" />
+                                Contrôleur :
+                              </span>
+                              {controller ? (
+                                <span className="font-semibold text-slate-800 dark:text-slate-200 truncate max-w-[150px]" title={`${controller.name} • ${controller.email}`}>
+                                  {controller.name}
+                                </span>
+                              ) : (
+                                <span className="text-[10px] text-amber-600 dark:text-amber-400 italic">Non créé</span>
+                              )}
+                            </div>
+                          </div>
                         </div>
-                        <div className="font-semibold text-slate-800 dark:text-slate-200 text-[11px]">
-                          {t.maintenanceLeadName || 'Non renseigné'}
-                        </div>
-                        <div className="flex items-center gap-2 mt-1 text-[10px] text-slate-500 dark:text-slate-400 flex-wrap">
-                          {(t.maintenanceMobile || t.maintenanceLandline) && (
-                            <span className="flex items-center gap-1 font-mono">
-                              <Smartphone className="w-3 h-3 text-emerald-500" />
-                              {t.maintenanceMobile || t.maintenanceLandline}
-                            </span>
-                          )}
-                          {t.maintenanceAddress && (
-                            <span className="flex items-center gap-1 truncate max-w-[170px]" title={t.maintenanceAddress}>
-                              <MapPin className="w-3 h-3 text-emerald-500" />
-                              {t.maintenanceAddress}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
+                      );
+                    })()}
 
                     {/* Stats metrics */}
                     <div className="grid grid-cols-3 gap-2 text-center mb-5">
@@ -893,11 +929,12 @@ export const RootBackOffice: React.FC<RootBackOfficeProps> = ({
               <table className="w-full text-left text-sm text-slate-600 dark:text-slate-300">
                 <thead className="bg-slate-50 dark:bg-slate-800/80 text-xs uppercase font-bold text-slate-700 dark:text-slate-300 border-b border-slate-200 dark:border-slate-800">
                   <tr>
-                    <th className="py-3 px-4">Utilisateur / Identifiant</th>
+                    <th className="py-3 px-4">Collaborateur / Identifiant</th>
                     <th className="py-3 px-4">Tenant / Entreprise</th>
                     <th className="py-3 px-4">Rôle Attribué</th>
-                    <th className="py-3 px-4">Statut Mot de Passe</th>
+                    <th className="py-3 px-4">Téléphones (Mobile & Fixe)</th>
                     <th className="py-3 px-4">Département</th>
+                    <th className="py-3 px-4">Statut Mot de Passe</th>
                     <th className="py-3 px-4 text-right">Actions de Sécurité</th>
                   </tr>
                 </thead>
@@ -920,24 +957,26 @@ export const RootBackOffice: React.FC<RootBackOfficeProps> = ({
                         <td className="py-3 px-4">
                           {getRoleBadge(u.role)}
                         </td>
-                        <td className="py-3 px-4">
-                          {isPending ? (
-                            <div className="space-y-1">
-                              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/30">
-                                <KeyRound className="w-3 h-3 text-amber-500" />
-                                En attente de mot de passe
-                              </span>
-                              {u.passwordResetToken && (
-                                <div className="text-[10px] text-slate-500 font-mono">
-                                  Jeton : <strong className="text-amber-600 dark:text-amber-300">{u.passwordResetToken}</strong>
-                                </div>
-                              )}
+                        <td className="py-3 px-4 text-xs">
+                          {u.mobilePhone ? (
+                            <div className="flex items-center gap-1.5 font-mono text-slate-800 dark:text-slate-200 font-semibold">
+                              <Smartphone className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+                              <span>{u.mobilePhone}</span>
                             </div>
-                          ) : (
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30">
-                              <CheckCircle2 className="w-3 h-3 text-emerald-500" />
-                              Mot de passe défini (Actif)
-                            </span>
+                          ) : u.phone ? (
+                            <div className="flex items-center gap-1.5 font-mono text-slate-800 dark:text-slate-200 font-semibold">
+                              <Smartphone className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+                              <span>{u.phone}</span>
+                            </div>
+                          ) : null}
+                          {u.landlinePhone && (
+                            <div className="flex items-center gap-1.5 font-mono text-slate-500 dark:text-slate-400 text-[11px] mt-0.5">
+                              <Phone className="w-3 h-3 text-slate-400 shrink-0" />
+                              <span>{u.landlinePhone}</span>
+                            </div>
+                          )}
+                          {!u.mobilePhone && !u.landlinePhone && !u.phone && (
+                            <span className="text-slate-400 text-xs italic">Non renseigné</span>
                           )}
                         </td>
                         <td className="py-3 px-4 text-xs text-slate-500 dark:text-slate-400">
@@ -1240,76 +1279,12 @@ export const RootBackOffice: React.FC<RootBackOfficeProps> = ({
                 </div>
               </div>
 
-              {/* SECTION 2 : GESTIONNAIRE DU PARC */}
-              <div className="space-y-3.5 pt-2">
-                <div className="flex items-center gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
-                  <Car className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-                  <h4 className="text-xs font-black uppercase tracking-wider text-slate-900 dark:text-slate-100">
-                    2. Gestionnaire du Parc Automobile
-                  </h4>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div>
-                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      Nom et Prénom du Gestionnaire du Parc
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="Ex: Djamel Rahmani"
-                      value={newTenantForm.fleetManagerName}
-                      onChange={e => setNewTenantForm({ ...newTenantForm, fleetManagerName: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white font-medium"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      Email Personnel / Professionnel du Gestionnaire
-                    </label>
-                    <input
-                      type="email"
-                      placeholder="Ex: d.rahmani@entreprise.dz ou RespParc@sonatrach.com"
-                      value={newTenantForm.fleetManagerEmail}
-                      onChange={e => setNewTenantForm({ ...newTenantForm, fleetManagerEmail: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-900 dark:text-white"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      Numéro de Téléphone Mobile (Gestionnaire)
-                    </label>
-                    <input
-                      type="tel"
-                      placeholder="Ex: +213 661 50 12 34"
-                      value={newTenantForm.fleetManagerMobile}
-                      onChange={e => setNewTenantForm({ ...newTenantForm, fleetManagerMobile: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-900 dark:text-white"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      Numéro de Téléphone Fixe (Bureau Flotte)
-                    </label>
-                    <input
-                      type="tel"
-                      placeholder="Ex: +213 29 73 80 30"
-                      value={newTenantForm.fleetManagerLandline}
-                      onChange={e => setNewTenantForm({ ...newTenantForm, fleetManagerLandline: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-900 dark:text-white"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* SECTION 3 : ASSURANCE FLOTTE & GESTION DES SINISTRES */}
+              {/* SECTION 2 : ASSURANCE FLOTTE & GESTION DES SINISTRES */}
               <div className="space-y-3.5 pt-2">
                 <div className="flex items-center gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
                   <Shield className="w-4 h-4 text-amber-600 dark:text-amber-400" />
                   <h4 className="text-xs font-black uppercase tracking-wider text-slate-900 dark:text-slate-100">
-                    3. Assurance Flotte & Gestion des Incidents
+                    2. Références Assurance Flotte & Sinistres de l'Entreprise
                   </h4>
                 </div>
 
@@ -1396,19 +1371,19 @@ export const RootBackOffice: React.FC<RootBackOfficeProps> = ({
                 </div>
               </div>
 
-              {/* SECTION 4 : SERVICE & ATELIERS DE MAINTENANCE */}
+              {/* SECTION 3 : ORGANISATION DU SERVICE DE MAINTENANCE */}
               <div className="space-y-3.5 pt-2">
                 <div className="flex items-center gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
                   <Wrench className="w-4 h-4 text-purple-600 dark:text-purple-400" />
                   <h4 className="text-xs font-black uppercase tracking-wider text-slate-900 dark:text-slate-100">
-                    4. Service & Ateliers de Maintenance
+                    3. Organisation du Service de Maintenance
                   </h4>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
                     <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      Organisation de la Maintenance *
+                      Type d'Organisation Maintenance *
                     </label>
                     <select
                       value={newTenantForm.maintenanceType}
@@ -1433,69 +1408,20 @@ export const RootBackOffice: React.FC<RootBackOfficeProps> = ({
                       className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
                     />
                   </div>
-
-                  <div>
-                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      Nom et Prénom du Responsable de Maintenance
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="Ex: Kamel Meziane"
-                      value={newTenantForm.maintenanceLeadName}
-                      onChange={e => setNewTenantForm({ ...newTenantForm, maintenanceLeadName: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white font-medium"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      Email du Responsable de Maintenance
-                    </label>
-                    <input
-                      type="email"
-                      placeholder="Ex: k.meziane@entreprise.dz ou RespMaintenance@sonatrach.com"
-                      value={newTenantForm.maintenanceEmail}
-                      onChange={e => setNewTenantForm({ ...newTenantForm, maintenanceEmail: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-900 dark:text-white"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      Numéro de Téléphone Mobile (Resp. Maintenance)
-                    </label>
-                    <input
-                      type="tel"
-                      placeholder="Ex: +213 661 80 98 76"
-                      value={newTenantForm.maintenanceMobile}
-                      onChange={e => setNewTenantForm({ ...newTenantForm, maintenanceMobile: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-900 dark:text-white"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      Numéro de Téléphone Fixe (Atelier Maintenance)
-                    </label>
-                    <input
-                      type="tel"
-                      placeholder="Ex: +213 29 73 80 20"
-                      value={newTenantForm.maintenanceLandline}
-                      onChange={e => setNewTenantForm({ ...newTenantForm, maintenanceLandline: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-900 dark:text-white"
-                    />
-                  </div>
                 </div>
               </div>
 
-              {/* Rappel Politique d'Isolation */}
-              <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/40 text-[11px] text-amber-800 dark:text-amber-300 space-y-1">
-                <div className="font-bold flex items-center gap-1.5">
-                  <ShieldCheck className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                  Création Manuelle des Comptes d'Accès
+              {/* Note d'Orientation Souveraine sur les Comptes d'Accès */}
+              <div className="p-3.5 rounded-2xl bg-blue-50/70 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/50 text-[11px] text-blue-900 dark:text-blue-200 space-y-1.5">
+                <div className="font-bold flex items-center gap-1.5 text-xs text-blue-950 dark:text-blue-100">
+                  <Users className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                  Création Manuelle des Comptes d'Accès (Onglet Comptes)
                 </div>
-                <p>
-                  Conformément à la politique d'isolation et à la liberté de choix des emails, aucun compte d'accès n'est créé automatiquement. Une fois l'organisation enregistrée, vous pourrez créer manuellement chaque collaborateur avec l'adresse email de son choix (Super Admin, Resp. Maintenance, Resp. Parc, Contrôleur, Chauffeurs).
+                <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+                  Conformément à la séparation stricte des rôles et à la liberté de choix des identifiants :
+                  les comptes collaborateurs (<strong>Super Administrateur</strong>, <strong>Gestionnaire de Parc</strong>, <strong>Responsable Maintenance</strong>, <strong>Contrôleur de Gestion</strong>) avec leurs coordonnées complètes (Nom, Email au choix, Mobile direct, Téléphone fixe) sont configurés dans l'onglet <strong>"Comptes Utilisateurs & Mots de Passe"</strong>.
+                  <br />
+                  <span className="font-semibold text-blue-800 dark:text-blue-300">💡 Les chauffeurs/conducteurs ne sont pas créés ici : ils sont directement gérés et affectés par le Gestionnaire de Parc.</span>
                 </p>
               </div>
 
@@ -1644,72 +1570,12 @@ export const RootBackOffice: React.FC<RootBackOfficeProps> = ({
                 </div>
               </div>
 
-              {/* 2. GESTIONNAIRE PARC */}
-              <div className="space-y-3.5 pt-2">
-                <div className="flex items-center gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
-                  <Car className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-                  <h4 className="text-xs font-black uppercase tracking-wider text-slate-900 dark:text-slate-100">
-                    2. Gestionnaire du Parc Automobile
-                  </h4>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div>
-                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      Nom et Prénom du Gestionnaire du Parc
-                    </label>
-                    <input
-                      type="text"
-                      value={editingTenant.fleetManagerName || ''}
-                      onChange={e => setEditingTenant({ ...editingTenant, fleetManagerName: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white font-medium"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      Email Personnel / Professionnel
-                    </label>
-                    <input
-                      type="email"
-                      value={editingTenant.fleetManagerEmail || ''}
-                      onChange={e => setEditingTenant({ ...editingTenant, fleetManagerEmail: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-900 dark:text-white"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      Téléphone Mobile (Gestionnaire)
-                    </label>
-                    <input
-                      type="tel"
-                      value={editingTenant.fleetManagerMobile || ''}
-                      onChange={e => setEditingTenant({ ...editingTenant, fleetManagerMobile: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-900 dark:text-white"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      Téléphone Fixe (Bureau Flotte)
-                    </label>
-                    <input
-                      type="tel"
-                      value={editingTenant.fleetManagerLandline || ''}
-                      onChange={e => setEditingTenant({ ...editingTenant, fleetManagerLandline: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-900 dark:text-white"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* 3. ASSURANCE */}
+              {/* 2. ASSURANCE */}
               <div className="space-y-3.5 pt-2">
                 <div className="flex items-center gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
                   <Shield className="w-4 h-4 text-amber-600 dark:text-amber-400" />
                   <h4 className="text-xs font-black uppercase tracking-wider text-slate-900 dark:text-slate-100">
-                    3. Assurance Flotte & Incidents
+                    2. Assurance Flotte & Incidents
                   </h4>
                 </div>
 
@@ -1791,12 +1657,12 @@ export const RootBackOffice: React.FC<RootBackOfficeProps> = ({
                 </div>
               </div>
 
-              {/* 4. MAINTENANCE */}
+              {/* 3. MAINTENANCE */}
               <div className="space-y-3.5 pt-2">
                 <div className="flex items-center gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
                   <Wrench className="w-4 h-4 text-purple-600 dark:text-purple-400" />
                   <h4 className="text-xs font-black uppercase tracking-wider text-slate-900 dark:text-slate-100">
-                    4. Service & Ateliers de Maintenance
+                    3. Organisation du Service de Maintenance
                   </h4>
                 </div>
 
@@ -1825,54 +1691,6 @@ export const RootBackOffice: React.FC<RootBackOfficeProps> = ({
                       value={editingTenant.maintenanceAddress || ''}
                       onChange={e => setEditingTenant({ ...editingTenant, maintenanceAddress: e.target.value })}
                       className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      Nom et Prénom du Responsable de Maintenance
-                    </label>
-                    <input
-                      type="text"
-                      value={editingTenant.maintenanceLeadName || ''}
-                      onChange={e => setEditingTenant({ ...editingTenant, maintenanceLeadName: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white font-medium"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      Email du Responsable de Maintenance
-                    </label>
-                    <input
-                      type="email"
-                      value={editingTenant.maintenanceEmail || ''}
-                      onChange={e => setEditingTenant({ ...editingTenant, maintenanceEmail: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-900 dark:text-white"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      Téléphone Mobile (Resp. Maintenance)
-                    </label>
-                    <input
-                      type="tel"
-                      value={editingTenant.maintenanceMobile || ''}
-                      onChange={e => setEditingTenant({ ...editingTenant, maintenanceMobile: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-900 dark:text-white"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      Téléphone Fixe (Atelier Maintenance)
-                    </label>
-                    <input
-                      type="tel"
-                      value={editingTenant.maintenanceLandline || ''}
-                      onChange={e => setEditingTenant({ ...editingTenant, maintenanceLandline: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-900 dark:text-white"
                     />
                   </div>
                 </div>
@@ -1946,30 +1764,53 @@ export const RootBackOffice: React.FC<RootBackOfficeProps> = ({
 
               <div>
                 <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  Rôle & Profil Opérationnel *
+                  Rôle & Profil Opérationnel du Compte *
                 </label>
                 <select
                   required
                   value={newUserForm.role}
-                  onChange={e => setNewUserForm({ ...newUserForm, role: e.target.value as UserRole })}
+                  onChange={e => {
+                    const newRole = e.target.value as UserRole;
+                    let defaultDept = newUserForm.department;
+                    if (newRole === 'fleet_manager' && !defaultDept) defaultDept = 'Direction du Parc Automobile & Mobilité';
+                    if (newRole === 'maintenance_lead' && !defaultDept) defaultDept = 'Service Ateliers & Maintenance Mécanique';
+                    if (newRole === 'controller' && !defaultDept) defaultDept = 'Direction Contrôle de Gestion & Audit';
+                    if (newRole === 'super_admin' && !defaultDept) defaultDept = "Direction Générale / Systèmes d'Information";
+                    setNewUserForm({ ...newUserForm, role: newRole, department: defaultDept });
+                  }}
                   className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-semibold text-slate-900 dark:text-white text-xs"
                 >
-                  <option value="super_admin">Super Administrateur (Administration Totale du Tenant)</option>
-                  <option value="maintenance_lead">Responsable Maintenance (Fiches Réception, Ateliers, Pièces)</option>
-                  <option value="fleet_manager">Gestionnaire de Parc (Ordres de Mission, DI, Carburant)</option>
-                  <option value="controller">Contrôleur de Gestion (Coûts Interventions, TCO Global en DA)</option>
-                  <option value="driver">Conducteur / Chauffeur (PWA Mobile Odomètre & Pleins)</option>
+                  <option value="super_admin">👑 Super Administrateur (Administration Totale du Tenant)</option>
+                  <option value="fleet_manager">🚗 Gestionnaire de Parc (Ordres de Mission, DI, Carburant & Chauffeurs)</option>
+                  <option value="maintenance_lead">🔧 Responsable Maintenance (Fiches Réception, Ateliers, Pièces)</option>
+                  <option value="controller">📊 Contrôleur de Gestion (Coûts Interventions, TCO Global en DA)</option>
                 </select>
+
+                {/* Explication contextuelle du rôle */}
+                <div className="mt-1.5 p-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-700/60 text-[11px] text-slate-600 dark:text-slate-300 flex items-center gap-2">
+                  {newUserForm.role === 'super_admin' && (
+                    <span>👑 <strong>Super Admin</strong> : Contrôle souverain complet du tenant, gestion des accès et conformité Loi 18-07 / ANPDP.</span>
+                  )}
+                  {newUserForm.role === 'fleet_manager' && (
+                    <span>🚗 <strong>Gestionnaire de Parc</strong> : Pilotage de la flotte, gestion des conducteurs, validation des ordres de mission et suivi Naftal.</span>
+                  )}
+                  {newUserForm.role === 'maintenance_lead' && (
+                    <span>🔧 <strong>Responsable Maintenance</strong> : Pilotage des révisions ateliers, établissement des fiches de réception après travaux (FR) et validation des pièces.</span>
+                  )}
+                  {newUserForm.role === 'controller' && (
+                    <span>📊 <strong>Contrôleur de Gestion</strong> : Supervision du coût global TCO (DA), audit des consommations et analyses budgétaires.</span>
+                  )}
+                </div>
               </div>
 
               <div>
                 <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  Nom Complet du Collaborateur *
+                  Nom et Prénom du Collaborateur *
                 </label>
                 <input
                   type="text"
                   required
-                  placeholder="Ex: Mourad Dahmani"
+                  placeholder="Ex: Djamel Rahmani ou Kamel Meziane"
                   value={newUserForm.name}
                   onChange={e => setNewUserForm({ ...newUserForm, name: e.target.value })}
                   className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-xs font-semibold"
@@ -1983,42 +1824,59 @@ export const RootBackOffice: React.FC<RootBackOfficeProps> = ({
                 <input
                   type="email"
                   required
-                  placeholder="Ex: m.dahmani@sonatrach.dz ou dahmani.mourad@gmail.com"
+                  placeholder="Ex: d.rahmani@sonatrach.dz ou RespParc@sonatrach.com"
                   value={newUserForm.email}
                   onChange={e => setNewUserForm({ ...newUserForm, email: e.target.value })}
                   className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-slate-900 dark:text-white text-xs"
                 />
                 <p className="text-[10px] text-slate-500 mt-1">
-                  Libre choix : l'utilisateur s'authentifiera avec cette adresse email et le Code Organisation.
+                  Libre choix souverain : le collaborateur utilisera cette adresse email avec son mot de passe privé et le Code Organisation.
                 </p>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              {/* Téléphone Mobile & Téléphone Fixe */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Département / Direction :
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1 flex items-center gap-1">
+                    <Smartphone className="w-3.5 h-3.5 text-blue-500" />
+                    Numéro de Téléphone Mobile (Direct / A2F) *
                   </label>
                   <input
-                    type="text"
-                    placeholder="Ex: Moyens Généraux"
-                    value={newUserForm.department}
-                    onChange={e => setNewUserForm({ ...newUserForm, department: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-xs"
+                    type="tel"
+                    required
+                    placeholder="Ex: +213 661 50 12 34"
+                    value={newUserForm.mobilePhone}
+                    onChange={e => setNewUserForm({ ...newUserForm, mobilePhone: e.target.value, phone: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-xs font-mono"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Téléphone :
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1 flex items-center gap-1">
+                    <Phone className="w-3.5 h-3.5 text-slate-500" />
+                    Numéro de Téléphone Fixe (Bureau Flotte)
                   </label>
                   <input
                     type="tel"
-                    placeholder="+213 661 00 00 00"
-                    value={newUserForm.phone}
-                    onChange={e => setNewUserForm({ ...newUserForm, phone: e.target.value })}
+                    placeholder="Ex: +213 29 73 80 30"
+                    value={newUserForm.landlinePhone}
+                    onChange={e => setNewUserForm({ ...newUserForm, landlinePhone: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-xs font-mono"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  Département / Direction de Rattachement :
+                </label>
+                <input
+                  type="text"
+                  placeholder="Ex: Direction du Parc Automobile, Atelier Central, Direction Financière"
+                  value={newUserForm.department}
+                  onChange={e => setNewUserForm({ ...newUserForm, department: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-xs"
+                />
               </div>
 
               <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex justify-end gap-2">

@@ -55,10 +55,12 @@ export interface TenantUser {
   id: string;
   tenantId: string; // ex: 'tenant-sonatrach' ou 'root'
   email: string; // Identifiant de connexion (ex: SuperAdmin@sonatrach.com)
-  name: string; // Nom complet
+  name: string; // Nom complet (Nom et Prénom)
   role: UserRole;
   department: string;
   phone?: string;
+  mobilePhone?: string; // Téléphone mobile (A2F & alertes)
+  landlinePhone?: string; // Téléphone fixe (bureau flotte)
   passwordHash?: string; // Mot de passe chiffré/sécurisé
   hasCustomPassword: boolean; // True si l'utilisateur a défini son propre mot de passe
   passwordResetToken?: string; // Token d'activation ou de réinitialisation généré par Root

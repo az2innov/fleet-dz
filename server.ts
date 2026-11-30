@@ -311,9 +311,16 @@ async function startServer() {
   app.post('/api/root/tenants/:id/users', (req: Request, res: Response) => {
     try {
       const tenantId = req.params.id;
-      const { email, name, role, department, phone } = req.body;
+      const { email, name, role, department, phone, mobilePhone, landlinePhone } = req.body;
       if (!email || !role) {
         return res.status(400).json({ error: "L'email et le rôle sont obligatoires." });
+      }
+
+      // Règle souveraine : Les conducteurs sont gérés par le gestionnaire de parc
+      if (role === 'driver') {
+        return res.status(400).json({ 
+          error: "Il n'est pas nécessaire de créer les comptes conducteurs au niveau Root : ils sont gérés directement par le gestionnaire du parc." 
+        });
       }
 
       const existing = fleetDb.getTenantUserByEmail(email, tenantId);
@@ -328,7 +335,9 @@ async function startServer() {
         name: name ? name.trim() : email.split('@')[0],
         role,
         department: department || 'Direction Opérationnelle',
-        phone: phone || '+213 21 00 00 00',
+        phone: mobilePhone || phone || landlinePhone || '+213 21 00 00 00',
+        mobilePhone: mobilePhone ? mobilePhone.trim() : (phone || undefined),
+        landlinePhone: landlinePhone ? landlinePhone.trim() : undefined,
         passwordHash: 'Algeria2026!',
         hasCustomPassword: false,
         passwordResetToken: resetToken,
