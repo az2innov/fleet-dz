@@ -105,6 +105,7 @@ export const Auth2FAModal: React.FC<Auth2FAModalProps> = ({
   const [emailInput, setEmailInput] = useState<string>('');
   const [passwordInput, setPasswordInput] = useState<string>('');
   const [showPassword, setShowPassword] = useState<boolean>(false);
+  const [selectedRole, setSelectedRole] = useState<UserRole | null>(null);
 
   // Setup / Reset Password Form (Politique de mots de passe forts)
   const [setupTenantCode, setSetupTenantCode] = useState<string>('');
@@ -193,33 +194,11 @@ export const Auth2FAModal: React.FC<Auth2FAModalProps> = ({
 
   const passwordStrength = getPasswordStrength(newPasswordInput);
 
-  // Quick Demo Shortcut selector
-  const handleQuickDemoSelect = (role: UserRole) => {
+  // Sélection de profil utilisateur SANS AUCUN pré-remplissage (champs 100% vierges)
+  const handleSelectRole = (role: UserRole) => {
     setErrorMsg(null);
-    if (role === 'root') {
-      setTenantCodeInput('ROOT');
-      setEmailInput('dzfleetai@gmail.com');
-      setPasswordInput('Algeria2026!');
-      return;
-    }
-
-    setTenantCodeInput('SONATRACH-001');
-
-    switch (role) {
-      case 'super_admin':
-        setEmailInput('SuperAdmin@sonatrach.com');
-        break;
-      case 'maintenance_lead':
-        setEmailInput('RespMaintenance@sonatrach.com');
-        break;
-      case 'fleet_manager':
-        setEmailInput('RespParc@sonatrach.com');
-        break;
-      case 'controller':
-        setEmailInput('ControleurGestion@sonatrach.com');
-        break;
-    }
-    setPasswordInput('Algeria2026!');
+    setSelectedRole(prev => prev === role ? null : role);
+    // Strictement aucun préremplissage des champs : Code Organisation, Email et Mot de passe restent vierges
   };
 
   // Step 1: Submit Credentials (Tenant Code + Email + Password)
@@ -470,41 +449,61 @@ export const Auth2FAModal: React.FC<Auth2FAModalProps> = ({
         {step === 'credentials' && (
           <form onSubmit={handleCredentialsSubmit} className="p-6 space-y-4">
             
-            {/* Quick Demo Role Selector Pills */}
+            {/* Profils d'accès (Sélection de rôle SANS AUCUN pré-remplissage) */}
             <div className="pb-2 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-1.5 flex-wrap">
                 <button
                   type="button"
-                  onClick={() => handleQuickDemoSelect('super_admin')}
-                  className="px-2 py-1 rounded-lg text-xs font-semibold bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-500/20 hover:bg-rose-100"
+                  onClick={() => handleSelectRole('super_admin')}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-all ${
+                    selectedRole === 'super_admin'
+                      ? 'bg-rose-600 text-white border-rose-600 shadow-sm ring-2 ring-rose-500/30'
+                      : 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-500/20 hover:bg-rose-100'
+                  }`}
                 >
                   Super Admin
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleQuickDemoSelect('maintenance_lead')}
-                  className="px-2 py-1 rounded-lg text-xs font-semibold bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-500/20 hover:bg-amber-100"
+                  onClick={() => handleSelectRole('maintenance_lead')}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-all ${
+                    selectedRole === 'maintenance_lead'
+                      ? 'bg-amber-600 text-white border-amber-600 shadow-sm ring-2 ring-amber-500/30'
+                      : 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-500/20 hover:bg-amber-100'
+                  }`}
                 >
                   Resp. Maintenance
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleQuickDemoSelect('fleet_manager')}
-                  className="px-2 py-1 rounded-lg text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 hover:bg-emerald-100"
+                  onClick={() => handleSelectRole('fleet_manager')}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-all ${
+                    selectedRole === 'fleet_manager'
+                      ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm ring-2 ring-emerald-500/30'
+                      : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-500/20 hover:bg-emerald-100'
+                  }`}
                 >
                   Resp. Parc
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleQuickDemoSelect('controller')}
-                  className="px-2 py-1 rounded-lg text-xs font-semibold bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border border-sky-500/20 hover:bg-sky-100"
+                  onClick={() => handleSelectRole('controller')}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-all ${
+                    selectedRole === 'controller'
+                      ? 'bg-sky-600 text-white border-sky-600 shadow-sm ring-2 ring-sky-500/30'
+                      : 'bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border-sky-500/20 hover:bg-sky-100'
+                  }`}
                 >
                   Contrôleur Gestion
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleQuickDemoSelect('root')}
-                  className="px-2 py-1 rounded-lg text-xs font-bold bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 border border-purple-500/30 hover:bg-purple-100 flex items-center gap-1 ml-auto"
+                  onClick={() => handleSelectRole('root')}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-all flex items-center gap-1 ml-auto ${
+                    selectedRole === 'root'
+                      ? 'bg-purple-600 text-white border-purple-600 shadow-sm ring-2 ring-purple-500/30'
+                      : 'bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 border border-purple-500/30 hover:bg-purple-100'
+                  }`}
                 >
                   👑 Root
                 </button>
