@@ -17,8 +17,44 @@ export async function sendNotificationEmail(payload: EmailPayload): Promise<Emai
   const resendApiKey = process.env.RESEND_API_KEY ? process.env.RESEND_API_KEY.trim() : undefined;
   const brevoApiKey = process.env.BREVO_API_KEY ? process.env.BREVO_API_KEY.trim() : undefined;
 
-  // 1. PRIORITÉ 1 : API HTTPS (Port 443) via Resend
-  // Recommandé pour Render Free Tier car les ports SMTP (25, 465, 587) sont bloqués par le pare-feu de Render
+  // 1. PRIORITÉ 1 : API HTTPS (Port 443) via Brevo
+  // Idéal pour Render Free Tier car permet d'envoyer vers TOUTES les adresses du monde (300/jour)
+  if (brevoApiKey) {
+    console.log(`[Email Service] Envoi via API HTTPS Brevo (Port 443) vers ${payload.to} | Sujet: "${payload.subject}"`);
+    try {
+      const senderName = process.env.BREVO_SENDER_NAME ? process.env.BREVO_SENDER_NAME.trim() : 'Dz-Fleet AI';
+      const senderEmail = process.env.BREVO_SENDER_EMAIL 
+        ? process.env.BREVO_SENDER_EMAIL.trim() 
+        : (process.env.SMTP_USER ? process.env.SMTP_USER.trim() : 'dzfleetai@gmail.com');
+
+      const resp = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+          'api-key': brevoApiKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          sender: { name: senderName, email: senderEmail },
+          to: [{ email: payload.to }],
+          subject: payload.subject,
+          htmlContent: payload.html,
+        }),
+      });
+
+      const data = await resp.json();
+      if (!resp.ok) {
+        throw new Error(data.message || JSON.stringify(data));
+      }
+
+      console.log(`[Email Service] Email délivré avec succès via Brevo API (ID: ${data.messageId}) vers ${payload.to}`);
+      return { success: true, messageId: data.messageId, deliveredTo: payload.to };
+    } catch (err: any) {
+      console.error(`[Email Service] Erreur API Brevo vers ${payload.to} :`, err.message);
+      return { success: false, error: err.message };
+    }
+  }
+
+  // 2. PRIORITÉ 2 : API HTTPS (Port 443) via Resend
   if (resendApiKey) {
     console.log(`[Email Service] Envoi via API HTTPS Resend (Port 443) vers ${payload.to} | Sujet: "${payload.subject}"`);
     try {
@@ -88,39 +124,6 @@ export async function sendNotificationEmail(payload: EmailPayload): Promise<Emai
       return { success: true, messageId: data.id, deliveredTo: payload.to };
     } catch (err: any) {
       console.error(`[Email Service] Erreur API Resend vers ${payload.to} :`, err.message);
-      return { success: false, error: err.message };
-    }
-  }
-
-  // 2. PRIORITÉ 2 : API HTTPS (Port 443) via Brevo
-  if (brevoApiKey) {
-    console.log(`[Email Service] Envoi via API HTTPS Brevo (Port 443) vers ${payload.to} | Sujet: "${payload.subject}"`);
-    try {
-      const senderName = process.env.BREVO_SENDER_NAME ? process.env.BREVO_SENDER_NAME.trim() : 'Dz-Fleet AI';
-      const senderEmail = process.env.BREVO_SENDER_EMAIL ? process.env.BREVO_SENDER_EMAIL.trim() : 'dzfleetai@gmail.com';
-      const resp = await fetch('https://api.brevo.com/v3/smtp/email', {
-        method: 'POST',
-        headers: {
-          'api-key': brevoApiKey,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          sender: { name: senderName, email: senderEmail },
-          to: [{ email: payload.to }],
-          subject: payload.subject,
-          htmlContent: payload.html,
-        }),
-      });
-
-      const data = await resp.json();
-      if (!resp.ok) {
-        throw new Error(data.message || JSON.stringify(data));
-      }
-
-      console.log(`[Email Service] Email délivré avec succès via Brevo API (ID: ${data.messageId}) vers ${payload.to}`);
-      return { success: true, messageId: data.messageId };
-    } catch (err: any) {
-      console.error(`[Email Service] Erreur API Brevo vers ${payload.to} :`, err.message);
       return { success: false, error: err.message };
     }
   }
