@@ -1425,11 +1425,26 @@ async function startServer() {
     }
   });
 
-  // Liste des rôles configurés par Tenant et leurs adresses de réception A2F
+  // Liste des rôles configurés par Tenant et leurs adresses de réception A2F (Zero Discovery - isolation stricte)
   app.get('/api/auth/roles', (req: Request, res: Response) => {
     const tenantId = extractTenant(req);
-    const tenantRoles = TENANT_ROLES_AUTH[tenantId] || TENANT_ROLES_AUTH['tenant-sonatrach'];
-    res.json(Object.values(tenantRoles));
+    const dbUsers = fleetDb.getTenantUsers(tenantId);
+    if (dbUsers && dbUsers.length > 0) {
+      const roles = dbUsers.map(u => ({
+        role: u.role,
+        tenantId: u.tenantId,
+        email: u.email,
+        label: u.name,
+        name: u.name,
+        department: u.department || 'Opérations',
+      }));
+      return res.json(roles);
+    }
+    const tenantRoles = TENANT_ROLES_AUTH[tenantId];
+    if (tenantRoles) {
+      return res.json(Object.values(tenantRoles));
+    }
+    return res.json([]);
   });
 
   // Envoi réel du code A2F à 6 chiffres par email via SMTP (Mailtrap / Gmail)
@@ -1458,13 +1473,22 @@ async function startServer() {
         }
       } else {
         const tenantId = extractTenant(req);
-        const tenantRoles = TENANT_ROLES_AUTH[tenantId] || TENANT_ROLES_AUTH['tenant-sonatrach'];
-        const targetRole = tenantRoles[role] || tenantRoles['super_admin'];
-        if (targetRole) {
-          targetEmail = targetRole.email;
-          targetRoleName = targetRole.role;
-          targetLabel = targetRole.label;
-          targetDepartment = targetRole.department;
+        const tenantUsers = fleetDb.getTenantUsers(tenantId);
+        const userInDb = tenantUsers.find(u => u.role === role);
+        if (userInDb) {
+          targetEmail = userInDb.email;
+          targetRoleName = userInDb.role;
+          targetLabel = userInDb.name;
+          targetDepartment = userInDb.department || 'Opérations';
+        } else {
+          const tenantRoles = TENANT_ROLES_AUTH[tenantId];
+          const targetRole = tenantRoles ? (tenantRoles[role] || tenantRoles['super_admin']) : null;
+          if (targetRole) {
+            targetEmail = targetRole.email;
+            targetRoleName = targetRole.role;
+            targetLabel = targetRole.label;
+            targetDepartment = targetRole.department;
+          }
         }
       }
 
@@ -1597,16 +1621,27 @@ async function startServer() {
       }
 
       if (!user) {
-        const tenantRoles = TENANT_ROLES_AUTH[tenantId] || TENANT_ROLES_AUTH['tenant-sonatrach'];
-        const targetRole = tenantRoles[role || 'super_admin'] || tenantRoles['super_admin'];
-        user = {
-          id: `usr-${role || 'admin'}`,
-          name: targetRole.name,
-          email: targetRole.email,
-          role: targetRole.role,
-          tenantId,
-          department: targetRole.department,
-        };
+        const tenantRoles = TENANT_ROLES_AUTH[tenantId];
+        if (tenantRoles) {
+          const targetRole = tenantRoles[role || 'super_admin'] || tenantRoles['super_admin'];
+          if (targetRole) {
+            user = {
+              id: `usr-${role || 'admin'}`,
+              name: targetRole.name,
+              email: targetRole.email,
+              role: targetRole.role,
+              tenantId,
+              department: targetRole.department,
+            };
+          }
+        }
+      }
+
+      if (!user) {
+        return res.status(404).json({
+          success: false,
+          error: "Utilisateur ou profil introuvable pour cette organisation.",
+        });
       }
 
       const isRootUser = (user && (user.role === 'root' || user.email === 'dzfleetai@gmail.com' || user.email === 'root@dzfleet.dz' || user.email === 'az2innov@gmail.com')) ||

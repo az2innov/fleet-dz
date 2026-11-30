@@ -112,6 +112,8 @@ export interface UserSession {
   email: string;
   role: UserRole;
   isRoot?: boolean; // Vrai si compte Root plateforme
+  inspectedTenantId?: string; // ID du tenant actuellement inspecté par le superviseur Root
+  inspectedTenantName?: string; // Nom du tenant inspecté
   tenantId?: string; // ID du tenant d'appartenance
   tenantName?: string; // Nom de l'entreprise du tenant
   twoFactorEnabled: boolean;

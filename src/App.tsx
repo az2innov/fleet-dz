@@ -217,35 +217,19 @@ export default function App() {
       setCurrentTenant(foundTenant);
     }
 
-    // Basculer l'utilisateur sur le profil équivalent du nouveau tenant
+    // Si l'utilisateur est Root : IL RESTE STRICTEMENT ROOT en Mode Inspection !
+    // Root supervise et inspecte le tenant sélectionné sans jamais changer d'identité ni de rôle.
     if (isRoot) {
-      try {
-        const rolesRes = await fetch('/api/auth/roles', {
-          headers: { 'x-tenant-id': newTenantId }
-        });
-        if (rolesRes.ok) {
-          const roles = await rolesRes.json();
-          const targetRoleObj = roles.find((r: any) => r.role === userSession.role) || roles[0];
-          if (targetRoleObj) {
-            const newSession: UserSession = {
-              id: `usr-${Date.now()}`,
-              name: targetRoleObj.name,
-              email: targetRoleObj.email,
-              role: targetRoleObj.role,
-              tenantId: newTenantId,
-              tenantName: foundTenant?.name,
-              twoFactorEnabled: true,
-              twoFactorVerified: true,
-              department: targetRoleObj.department,
-            };
-            setUserSession(newSession);
-            if (typeof window !== 'undefined') {
-              localStorage.setItem('dz_fleet_session', JSON.stringify(newSession));
-            }
-          }
-        }
-      } catch (e) {
-        console.error('Erreur lors du basculement des rôles:', e);
+      const updatedRootSession: UserSession = {
+        ...userSession,
+        role: 'root',
+        isRoot: true,
+        inspectedTenantId: newTenantId,
+        inspectedTenantName: foundTenant?.name,
+      };
+      setUserSession(updatedRootSession);
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('dz_fleet_session', JSON.stringify(updatedRootSession));
       }
     }
 
