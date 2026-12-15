@@ -22,12 +22,18 @@ import {
   ArrowRight,
   Compass,
   Download,
-  Trash2
+  Trash2,
+  FileSignature,
+  RotateCcw,
+  Gauge
 } from 'lucide-react';
-import { MissionOrder, Vehicle, Driver, UserSession } from '../types.js';
+import { MissionOrder, AssignmentOrder, Vehicle, Driver, UserSession } from '../types.js';
+import { CreateAssignmentOrderModal, OfficialAssignmentOrderPrintModal } from './AssignmentOrderModal.js';
 
 interface MissionsManagerProps {
   missions: MissionOrder[];
+  assignments?: AssignmentOrder[];
+  organizationName?: string;
   vehicles: Vehicle[];
   drivers: Driver[];
   onRefreshData: () => void;
@@ -37,15 +43,26 @@ interface MissionsManagerProps {
 
 export const MissionsManager: React.FC<MissionsManagerProps> = ({
   missions,
+  assignments = [],
+  organizationName,
   vehicles,
   drivers,
   onRefreshData,
   onNavigateTab,
   userSession,
 }) => {
+  const [subTab, setSubTab] = useState<'missions' | 'assignments'>('missions');
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [selectedMissionForPrint, setSelectedMissionForPrint] = useState<MissionOrder | null>(null);
+  const [isCreateOAOpen, setIsCreateOAOpen] = useState(false);
+  const [selectedOAForPrint, setSelectedOAForPrint] = useState<AssignmentOrder | null>(null);
+  const [oaStatusFilter, setOaStatusFilter] = useState<string>('all');
+
+  const canManageOrders =
+    userSession?.role === 'fleet_manager' ||
+    userSession?.role === 'super_admin' ||
+    userSession?.role === 'root';
 
   // Modal Create Mission state
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -137,9 +154,18 @@ export const MissionsManager: React.FC<MissionsManagerProps> = ({
     };
 
     try {
+      const tenantId =
+        localStorage.getItem('dz_fleet_current_tenant') ||
+        userSession?.inspectedTenantId ||
+        userSession?.tenantId ||
+        'tenant-sonatrach';
+
       const res = await fetch('/api/fleet/missions', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-tenant-id': tenantId,
+        },
         body: JSON.stringify(payload),
       });
       if (res.ok) {
@@ -178,6 +204,53 @@ export const MissionsManager: React.FC<MissionsManagerProps> = ({
     window.print();
   };
 
+  const handleReturnOA = async (oa: AssignmentOrder) => {
+    const returnKmStr = window.prompt(
+      `Restitution du véhicule ${oa.vehiclePlate} (${oa.orderNumber}).\nKilométrage odomètre au retour (km) :`,
+      String(oa.odometerStartKm)
+    );
+    if (returnKmStr === null) return;
+    const odometerReturnKm = Number(returnKmStr) || oa.odometerStartKm;
+    try {
+      const tenantId =
+        localStorage.getItem('dz_fleet_current_tenant') ||
+        userSession?.inspectedTenantId ||
+        userSession?.tenantId ||
+        'tenant-sonatrach';
+      await fetch(`/api/fleet/assignments/${oa.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'x-tenant-id': tenantId },
+        body: JSON.stringify({ status: 'returned', odometerReturnKm }),
+      });
+      onRefreshData();
+    } catch (err) {
+      console.error('Failed to return assignment order:', err);
+    }
+  };
+
+  const handleDeleteOA = async (id: string) => {
+    if (!window.confirm("Supprimer définitivement cet ordre d'affectation ?")) return;
+    try {
+      await fetch(`/api/fleet/assignments/${id}`, { method: 'DELETE' });
+      onRefreshData();
+    } catch (err) {
+      console.error('Failed to delete assignment order:', err);
+    }
+  };
+
+  const filteredAssignments = assignments.filter((oa) => {
+    const q = searchTerm.toLowerCase().trim();
+    const matchesSearch =
+      !q ||
+      oa.orderNumber.toLowerCase().includes(q) ||
+      oa.vehiclePlate.toLowerCase().includes(q) ||
+      oa.vehicleModel.toLowerCase().includes(q) ||
+      oa.beneficiaryName.toLowerCase().includes(q) ||
+      oa.beneficiaryDepartment.toLowerCase().includes(q);
+    const matchesStatus = oaStatusFilter === 'all' || oa.status === oaStatusFilter;
+    return matchesSearch && matchesStatus;
+  });
+
   const filteredMissions = missions.filter(m => {
     const matchesSearch =
       m.orderNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -205,21 +278,32 @@ export const MissionsManager: React.FC<MissionsManagerProps> = ({
             </span>
           </div>
           <h2 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight">
-            Gestion des Trajets & Ordres de Mission Officiels
+            Ordres de Mission & Ordres d'Affectation Officiels
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-300 mt-0.5">
-            Édition et impression des documents de circulation conformes pour la Gendarmerie et la Sûreté Nationale (DGSN)
+            Édition et impression des Ordres de Mission (trajets ponctuels) et des Ordres d'Affectation (véhicules affectés)
           </p>
         </div>
 
-        {userSession?.role === 'fleet_manager' ? (
-          <button
-            onClick={handleOpenCreate}
-            className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-lg shadow-emerald-600/20 flex items-center gap-2 transition-all cursor-pointer self-start sm:self-auto"
-          >
-            <Plus className="w-4 h-4" />
-            Créer un Ordre de Mission
-          </button>
+        {canManageOrders ? (
+          <div className="flex items-center gap-2 flex-wrap self-start sm:self-auto">
+            <button
+              onClick={() => setIsCreateOAOpen(true)}
+              className="px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold shadow-lg shadow-purple-600/20 flex items-center gap-2 transition-all cursor-pointer"
+            >
+              <FileSignature className="w-4 h-4" />
+              Créer un Ordre d'Affectation
+            </button>
+            {userSession?.role === 'fleet_manager' && (
+              <button
+                onClick={handleOpenCreate}
+                className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-lg shadow-emerald-600/20 flex items-center gap-2 transition-all cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                Créer un Ordre de Mission
+              </button>
+            )}
+          </div>
         ) : (
           <div className="px-3.5 py-2 rounded-xl bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/30 text-xs font-bold flex items-center gap-1.5 self-start sm:self-auto">
             <ShieldCheck className="w-4 h-4 text-amber-500" />
@@ -227,6 +311,177 @@ export const MissionsManager: React.FC<MissionsManagerProps> = ({
           </div>
         )}
       </div>
+
+      {/* Sélecteur d'onglets : Ordres de Mission vs Ordres d'Affectation */}
+      <div className="flex items-center gap-2 bg-white dark:bg-[#121929] p-1.5 rounded-2xl border border-slate-200/90 dark:border-[#222f47] w-fit shadow-xs">
+        <button
+          type="button"
+          onClick={() => setSubTab('missions')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer ${
+            subTab === 'missions'
+              ? 'bg-emerald-600 text-white shadow-sm'
+              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-[#1c273e]'
+          }`}
+        >
+          <FileText className="w-4 h-4" />
+          Ordres de Mission ({missions.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab('assignments')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer ${
+            subTab === 'assignments'
+              ? 'bg-purple-600 text-white shadow-sm'
+              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-[#1c273e]'
+          }`}
+        >
+          <FileSignature className="w-4 h-4" />
+          Ordres d'Affectation ({assignments.length})
+        </button>
+      </div>
+
+      {subTab === 'assignments' ? (
+        <div className="space-y-4">
+          {/* Barre de recherche & filtre OA */}
+          <div className="bg-white dark:bg-[#121929] border border-slate-200/90 dark:border-[#222f47] rounded-2xl p-4 flex flex-col sm:flex-row gap-3 items-center justify-between">
+            <div className="relative flex-1 w-full">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Rechercher par N° OA, matricule, bénéficiaire ou direction..."
+                className="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-50 dark:bg-[#0c121e] border border-slate-200 dark:border-[#1e2a3f] text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-purple-500"
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              {[
+                { id: 'all', label: 'Tous' },
+                { id: 'active', label: 'Actifs' },
+                { id: 'returned', label: 'Restitués' },
+              ].map((st) => (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => setOaStatusFilter(st.id)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                    oaStatusFilter === st.id
+                      ? 'bg-purple-600 text-white'
+                      : 'bg-slate-100 dark:bg-[#1c273e] text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  {st.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {filteredAssignments.length === 0 ? (
+            <div className="bg-white dark:bg-[#121929] border border-slate-200 dark:border-[#222f47] rounded-2xl p-10 text-center space-y-3">
+              <FileSignature className="w-10 h-10 text-purple-400 mx-auto" />
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                Aucun Ordre d'Affectation enregistré
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+                Tout véhicule passé à l'état « Véhicule Affecté » dispose d'un Ordre d'Affectation officiel imprimable au format A4.
+              </p>
+              {canManageOrders && (
+                <button
+                  type="button"
+                  onClick={() => setIsCreateOAOpen(true)}
+                  className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" /> Émettre un Ordre d'Affectation
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {filteredAssignments.map((oa) => (
+                <div
+                  key={oa.id}
+                  className="bg-white dark:bg-[#121929] border border-slate-200/90 dark:border-[#222f47] rounded-2xl p-5 shadow-xs space-y-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-mono text-xs font-extrabold text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-500/15 border border-purple-200 dark:border-purple-500/30 px-2.5 py-0.5 rounded-lg">
+                          {oa.orderNumber}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border ${
+                            oa.status === 'active'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300'
+                              : 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-400'
+                          }`}
+                        >
+                          {oa.status === 'active' ? 'Affectation Active' : oa.status === 'returned' ? 'Véhicule Restitué' : 'Annulé'}
+                        </span>
+                      </div>
+                      <h4 className="text-sm font-bold text-slate-900 dark:text-white mt-2">
+                        {oa.vehiclePlate} — {oa.vehicleModel}
+                      </h4>
+                    </div>
+                    <span className="text-[11px] font-semibold text-slate-500 uppercase">
+                      {oa.assignmentType}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50 dark:bg-[#0c121e] p-3 rounded-xl border border-slate-100 dark:border-[#1e2a3f]">
+                    <div>
+                      <span className="text-[10px] text-slate-400 block">Bénéficiaire</span>
+                      <strong className="text-slate-900 dark:text-white">{oa.beneficiaryName}</strong>
+                      <span className="block text-[10px] text-slate-500">{oa.beneficiaryDepartment}</span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-slate-400 block">Prise en charge & Odomètre</span>
+                      <strong className="text-slate-900 dark:text-white">{oa.startDate}</strong>
+                      <span className="block text-[10px] font-mono text-purple-600 dark:text-purple-400">
+                        Remise : {oa.odometerStartKm.toLocaleString('fr-DZ')} km
+                        {oa.odometerReturnKm ? ` → Retour : ${oa.odometerReturnKm.toLocaleString('fr-DZ')} km` : ''}
+                      </span>
+                    </div>
+                  </div>
+
+                  <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-2">{oa.purpose}</p>
+
+                  <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-[#1e2a3f] gap-2 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedOAForPrint(oa)}
+                      className="px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Printer className="w-3.5 h-3.5" /> Imprimer / Voir OA (A4)
+                    </button>
+                    <div className="flex items-center gap-1.5">
+                      {canManageOrders && oa.status === 'active' && (
+                        <button
+                          type="button"
+                          onClick={() => handleReturnOA(oa)}
+                          className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-[#1c273e] hover:bg-slate-200 text-slate-700 dark:text-slate-200 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" /> Restituer
+                        </button>
+                      )}
+                      {canManageOrders && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteOA(oa.id)}
+                          className="p-1.5 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10 cursor-pointer"
+                          title="Supprimer l'ordre d'affectation"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : (
+        <>
 
       {/* Bannière d'avertissement Moindre Privilège pour le Super Admin */}
       {userSession?.role === 'super_admin' && (
@@ -924,6 +1179,33 @@ export const MissionsManager: React.FC<MissionsManagerProps> = ({
             </div>
           </div>
         </div>
+      )}
+        </>
+      )}
+
+      {/* Modal Création Ordre d'Affectation */}
+      {isCreateOAOpen && (
+        <CreateAssignmentOrderModal
+          isOpen={isCreateOAOpen}
+          onClose={() => setIsCreateOAOpen(false)}
+          vehicles={vehicles}
+          drivers={drivers}
+          userSession={userSession}
+          onCreated={(createdOrder) => {
+            onRefreshData();
+            setSubTab('assignments');
+            setSelectedOAForPrint(createdOrder);
+          }}
+        />
+      )}
+
+      {/* Modal Impression Ordre d'Affectation Officiel (A4) */}
+      {selectedOAForPrint && (
+        <OfficialAssignmentOrderPrintModal
+          order={selectedOAForPrint}
+          organizationName={organizationName}
+          onClose={() => setSelectedOAForPrint(null)}
+        />
       )}
     </div>
   );

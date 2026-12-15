@@ -84,6 +84,7 @@ export interface TenantBackupPayload {
   fuelLogs: FuelLog[];
   interventions: VehicleIntervention[];
   missionOrders: MissionOrder[];
+  assignmentOrders?: AssignmentOrder[];
   maintenanceRecords: MaintenanceRecord[];
   accidentClaims: AccidentClaim[];
   alerts: FleetAlert[];
@@ -142,11 +143,12 @@ export type VehicleCategory = 'VP' | 'VU' | 'PL' | 'SM' | 'Bus';
 
 export type OperationalMissionStatus = 
   | 'reserve_depot'    // 1. En Réserve au Dépôt (Disponible pour affectation)
-  | 'en_mission'        // 2. En Mission Active (Sorti / Roulant sur trajet réglementé)
-  | 'retour_mission'    // 3. Retour de Mission (Rentré au parc / Débriefing)
-  | 'maintenance'       // 4. En Révision Atelier (Immobilisé entretien préventif)
-  | 'sinistre'          // 5. En Sinistre (Immobilisé suite à accident / constat)
-  | 'reforme';          // 6. Réforme Administrative (Déclassé / Hors service)
+  | 'vehicule_affecte' // 2. Véhicule Affecté (Sous Ordre d'Affectation officiel)
+  | 'en_mission'        // 3. En Mission Active (Sorti / Roulant sur trajet réglementé)
+  | 'retour_mission'    // 4. Retour de Mission (Rentré au parc / Débriefing)
+  | 'maintenance'       // 5. En Révision Atelier (Immobilisé entretien préventif)
+  | 'sinistre'          // 6. En Sinistre (Immobilisé suite à accident / constat)
+  | 'reforme';          // 7. Réforme Administrative (Déclassé / Hors service)
 
 export type DrivetrainConfig = '4x2' | '4x4' | '6x2' | '6x4' | '8x4' | '8x8';
 
@@ -443,6 +445,48 @@ export interface MissionOrder {
   signedAt?: string;
   officialSeal: boolean;
   notes?: string;
+  createdAt: string;
+}
+
+export interface AssignmentOrder {
+  id: string;
+  tenantId?: string;
+  orderNumber: string; // e.g. "OA-2026-0001"
+  assignmentType: 'permanente' | 'temporaire' | 'fonction' | 'service';
+  purpose: string; // Motif / Cadre de l'affectation
+  startDate: string; // YYYY-MM-DD (Date de remise / prise en charge)
+  endDate?: string; // YYYY-MM-DD (Optionnelle si affectation permanente)
+  vehicleId: string;
+  vehiclePlate: string;
+  vehicleModel: string;
+  vehicleChassisNumber?: string;
+  vehicleFuelType?: 'diesel' | 'essence' | 'gpl';
+  odometerStartKm: number; // Kilométrage odomètre à la remise
+  odometerReturnKm?: number; // Kilométrage à la restitution
+  beneficiaryId?: string; // ID du conducteur si sélectionné dans la liste des chauffeurs
+  beneficiaryName: string; // Nom & Prénom de l'affectataire
+  beneficiaryRole: string; // Fonction / Poste (ex: Chauffeur, Cadre, Chef de Service)
+  beneficiaryDepartment: string; // Direction / Service d'affectation
+  beneficiaryPhone: string;
+  beneficiaryLicenseNumber?: string;
+  beneficiaryLicenseCategory?: string;
+  fuelAllowanceMonthlyLiters?: number; // Dotation carburant mensuelle éventuelle
+  handoverChecklist: {
+    carteGrise: boolean;
+    assurance: boolean;
+    controleTechnique: boolean;
+    vignette: boolean;
+    roueSecoursEtCric: boolean;
+    extincteurEtTriangle: boolean;
+    doubleCles: boolean;
+  };
+  vehicleConditionNotes?: string; // Observations état des lieux à la remise
+  usageConditions?: string; // Conditions d'usage & responsabilités
+  status: 'active' | 'returned' | 'cancelled';
+  signedBy: string; // ex: "Responsable du Parc Automobile"
+  signedAt?: string;
+  returnedAt?: string;
+  officialSeal: boolean;
   createdAt: string;
 }
 

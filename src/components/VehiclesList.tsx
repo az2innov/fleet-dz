@@ -30,14 +30,18 @@ import {
   LayoutGrid,
   Download,
   Printer,
-  FileSpreadsheet
+  FileSpreadsheet,
+  FileSignature
 } from 'lucide-react';
-import { Vehicle, Driver, UserSession, VehicleCategory, OperationalMissionStatus } from '../types.js';
+import { Vehicle, Driver, UserSession, VehicleCategory, OperationalMissionStatus, AssignmentOrder } from '../types.js';
 import { VehicleFormModal } from './VehicleFormModal.js';
+import { CreateAssignmentOrderModal, OfficialAssignmentOrderPrintModal } from './AssignmentOrderModal.js';
 
 interface VehiclesListProps {
   vehicles: Vehicle[];
   drivers: Driver[];
+  assignments?: AssignmentOrder[];
+  organizationName?: string;
   onSelectVehicle: (vehicle: Vehicle) => void;
   onNavigateTab: (tab: any) => void;
   onRefreshData?: () => void;
@@ -47,6 +51,8 @@ interface VehiclesListProps {
 export const VehiclesList: React.FC<VehiclesListProps> = ({
   vehicles,
   drivers,
+  assignments = [],
+  organizationName,
   onSelectVehicle,
   onNavigateTab,
   onRefreshData,
@@ -64,6 +70,16 @@ export const VehiclesList: React.FC<VehiclesListProps> = ({
 
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
   const [vehicleToEdit, setVehicleToEdit] = useState<Vehicle | null>(null);
+  const [vehicleForNewOA, setVehicleForNewOA] = useState<Vehicle | null>(null);
+  const [oaForPrint, setOaForPrint] = useState<AssignmentOrder | null>(null);
+
+  const canManageFleet =
+    userSession?.role === 'fleet_manager' ||
+    userSession?.role === 'super_admin' ||
+    userSession?.role === 'root';
+
+  const getActiveAssignmentForVehicle = (v: Vehicle) =>
+    assignments.find((a) => (a.vehicleId === v.id || a.vehiclePlate === v.plate) && a.status === 'active');
   const [previewCarteGrise, setPreviewCarteGrise] = useState<{ title: string; url: string } | null>(null);
   const [viewMode, setViewMode] = useState<'list' | 'cards'>('list');
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
@@ -112,21 +128,44 @@ export const VehiclesList: React.FC<VehiclesListProps> = ({
 
   const handleSaveVehicle = async (vehicleData: Partial<Vehicle>) => {
     try {
+      const tenantId =
+        localStorage.getItem('dz_fleet_current_tenant') ||
+        userSession?.inspectedTenantId ||
+        userSession?.tenantId ||
+        'tenant-sonatrach';
+
+      let savedVehicle: Vehicle | null = null;
       if (vehicleToEdit) {
-        await fetch(`/api/fleet/vehicles/${vehicleToEdit.id}`, {
+        const res = await fetch(`/api/fleet/vehicles/${vehicleToEdit.id}`, {
           method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'x-tenant-id': tenantId,
+          },
           body: JSON.stringify(vehicleData),
         });
+        if (res.ok) savedVehicle = await res.json();
       } else {
-        await fetch('/api/fleet/vehicles', {
+        const res = await fetch('/api/fleet/vehicles', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'x-tenant-id': tenantId,
+          },
           body: JSON.stringify(vehicleData),
         });
+        if (res.ok) savedVehicle = await res.json();
       }
       setIsFormModalOpen(false);
       if (onRefreshData) onRefreshData();
+
+      // Si le véhicule est marqué "Véhicule Affecté" et ne possède pas encore d'OA actif, ouvrir la modale OA
+      if (savedVehicle && vehicleData.operationalMissionStatus === 'vehicule_affecte') {
+        const existingOA = getActiveAssignmentForVehicle(savedVehicle);
+        if (!existingOA) {
+          setVehicleForNewOA(savedVehicle);
+        }
+      }
     } catch (err) {
       console.error('Failed to save vehicle:', err);
     }
@@ -135,9 +174,18 @@ export const VehiclesList: React.FC<VehiclesListProps> = ({
   const handleUpdateStatus = async (id: string, status: Vehicle['status'], e: React.MouseEvent) => {
     e.stopPropagation();
     try {
+      const tenantId =
+        localStorage.getItem('dz_fleet_current_tenant') ||
+        userSession?.inspectedTenantId ||
+        userSession?.tenantId ||
+        'tenant-sonatrach';
+
       await fetch(`/api/fleet/vehicles/${id}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-tenant-id': tenantId,
+        },
         body: JSON.stringify({ status }),
       });
       if (onRefreshData) onRefreshData();
@@ -206,6 +254,11 @@ export const VehiclesList: React.FC<VehiclesListProps> = ({
         return {
           label: 'En Réserve (Dépôt)',
           className: 'bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30'
+        };
+      case 'vehicule_affecte':
+        return {
+          label: 'Véhicule Affecté',
+          className: 'bg-purple-50 text-purple-700 border-purple-300 dark:bg-purple-500/15 dark:text-purple-300 dark:border-purple-500/30'
         };
       case 'en_mission':
         return {
@@ -606,6 +659,7 @@ export const VehiclesList: React.FC<VehiclesListProps> = ({
             >
               <option value="all">Toutes affectations</option>
               <option value="reserve_depot">En Réserve (Dépôt)</option>
+              <option value="vehicule_affecte">Véhicule Affecté</option>
               <option value="en_mission">En Mission Active</option>
               <option value="retour_mission">Retour de Mission</option>
               <option value="maintenance">En Révision Atelier</option>
@@ -788,6 +842,44 @@ export const VehiclesList: React.FC<VehiclesListProps> = ({
                             <Eye className="w-3.5 h-3.5" />
                             <span>Détails</span>
                           </button>
+                          {canManageFleet && (
+                            <button
+                              onClick={(e) => handleOpenEdit(v, e)}
+                              className="px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 dark:text-sky-300 border border-sky-300 dark:border-sky-500/30 text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer shadow-2xs"
+                              title="Modifier l'odomètre, le statut, l'immatriculation et la fiche véhicule"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                              <span>Modifier</span>
+                            </button>
+                          )}
+                          {(() => {
+                            const activeOA = getActiveAssignmentForVehicle(v);
+                            if (activeOA) {
+                              return (
+                                <button
+                                  onClick={() => setOaForPrint(activeOA)}
+                                  className="px-2 py-1 rounded-lg bg-purple-50 hover:bg-purple-100 text-purple-700 dark:bg-purple-500/15 dark:hover:bg-purple-500/25 dark:text-purple-300 border border-purple-300 dark:border-purple-500/30 text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer"
+                                  title={`Voir / Imprimer l'Ordre d'Affectation ${activeOA.orderNumber}`}
+                                >
+                                  <FileSignature className="w-3.5 h-3.5" />
+                                  <span>OA</span>
+                                </button>
+                              );
+                            }
+                            if (canManageFleet && v.operationalMissionStatus === 'vehicule_affecte') {
+                              return (
+                                <button
+                                  onClick={() => setVehicleForNewOA(v)}
+                                  className="px-2 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer"
+                                  title="Émettre l'Ordre d'Affectation obligatoire pour ce véhicule affecté"
+                                >
+                                  <FileSignature className="w-3.5 h-3.5" />
+                                  <span>Émettre OA</span>
+                                </button>
+                              );
+                            }
+                            return null;
+                          })()}
                           {v.registrationDocUrl && (
                             <button
                               onClick={() => setPreviewCarteGrise({
@@ -874,7 +966,7 @@ export const VehiclesList: React.FC<VehiclesListProps> = ({
                       {opStatus.label}
                     </span>
 
-                    {userSession?.role === 'fleet_manager' && (
+                    {canManageFleet && (
                       <button
                         onClick={(e) => handleOpenEdit(v, e)}
                         className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
@@ -1106,6 +1198,32 @@ export const VehiclesList: React.FC<VehiclesListProps> = ({
         onClose={() => setIsFormModalOpen(false)}
         onSave={handleSaveVehicle}
       />
+
+      {/* Modal Création Ordre d'Affectation */}
+      {vehicleForNewOA && (
+        <CreateAssignmentOrderModal
+          isOpen={!!vehicleForNewOA}
+          onClose={() => setVehicleForNewOA(null)}
+          vehicles={vehicles}
+          drivers={drivers}
+          preselectedVehicle={vehicleForNewOA}
+          userSession={userSession}
+          onCreated={(createdOrder) => {
+            setVehicleForNewOA(null);
+            if (onRefreshData) onRefreshData();
+            setOaForPrint(createdOrder);
+          }}
+        />
+      )}
+
+      {/* Modal Impression Ordre d'Affectation Officiel (A4) */}
+      {oaForPrint && (
+        <OfficialAssignmentOrderPrintModal
+          order={oaForPrint}
+          organizationName={organizationName}
+          onClose={() => setOaForPrint(null)}
+        />
+      )}
 
       {/* Modal Prévisualisation Carte Grise Numérisée */}
       {previewCarteGrise && (

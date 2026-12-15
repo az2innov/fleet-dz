@@ -21,6 +21,7 @@ import {
   FleetAlert, 
   SovereignActivityLog,
   MissionOrder,
+  AssignmentOrder,
   VehicleIntervention,
   UserSession,
   Tenant,
@@ -73,6 +74,7 @@ export default function App() {
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [drivers, setDrivers] = useState<Driver[]>([]);
   const [missions, setMissions] = useState<MissionOrder[]>([]);
+  const [assignments, setAssignments] = useState<AssignmentOrder[]>([]);
   const [interventions, setInterventions] = useState<VehicleIntervention[]>([]);
   const [fuelLogs, setFuelLogs] = useState<FuelLog[]>([]);
   const [fuelVouchers, setFuelVouchers] = useState<FuelVoucher[]>([]);
@@ -167,11 +169,12 @@ export default function App() {
     const reqHeaders = { 'x-tenant-id': tId };
 
     try {
-      const [vRes, dRes, mRes, misRes, itvRes, fRes, aRes, altRes, actRes, vchRes] = await Promise.all([
+      const [vRes, dRes, mRes, misRes, oaRes, itvRes, fRes, aRes, altRes, actRes, vchRes] = await Promise.all([
         fetch('/api/fleet/vehicles', { headers: reqHeaders }),
         fetch('/api/fleet/drivers', { headers: reqHeaders }),
         fetch('/api/fleet/maintenance', { headers: reqHeaders }),
         fetch('/api/fleet/missions', { headers: reqHeaders }),
+        fetch('/api/fleet/assignments', { headers: reqHeaders }),
         fetch('/api/fleet/interventions', { headers: reqHeaders }),
         fetch('/api/fleet/fuel', { headers: reqHeaders }),
         fetch('/api/fleet/accidents', { headers: reqHeaders }),
@@ -180,10 +183,15 @@ export default function App() {
         fetch('/api/fleet/fuel/vouchers', { headers: reqHeaders }),
       ]);
 
-      if (vRes.ok) setVehicles(await vRes.json());
+      if (vRes.ok) {
+        const fetchedVehicles: Vehicle[] = await vRes.json();
+        setVehicles(fetchedVehicles);
+        setSelectedVehicle(prev => prev ? (fetchedVehicles.find(v => v.id === prev.id) || prev) : null);
+      }
       if (dRes.ok) setDrivers(await dRes.json());
       if (mRes.ok) setMaintenanceRecords(await mRes.json());
       if (misRes.ok) setMissions(await misRes.json());
+      if (oaRes.ok) setAssignments(await oaRes.json());
       if (itvRes.ok) setInterventions(await itvRes.json());
       if (fRes.ok) setFuelLogs(await fRes.json());
       if (aRes.ok) setAccidentClaims(await aRes.json());
@@ -461,6 +469,8 @@ export default function App() {
         {activeTab === 'missions' && (
           <MissionsManager
             missions={missions}
+            assignments={assignments}
+            organizationName={currentTenant?.name}
             vehicles={vehicles}
             drivers={drivers}
             onRefreshData={fetchFleetData}
@@ -483,6 +493,8 @@ export default function App() {
           <VehiclesList
             vehicles={vehicles}
             drivers={drivers}
+            assignments={assignments}
+            organizationName={currentTenant?.name}
             onSelectVehicle={setSelectedVehicle}
             onNavigateTab={setActiveTab}
             onRefreshData={fetchFleetData}
@@ -527,9 +539,14 @@ export default function App() {
       {selectedVehicle && (
         <VehicleDetailModal
           vehicle={selectedVehicle}
+          drivers={drivers}
           fuelLogs={fuelLogs}
           maintenanceRecords={maintenanceRecords}
           interventions={interventions}
+          assignments={assignments}
+          userSession={userSession}
+          organizationName={currentTenant?.name}
+          onRefreshData={fetchFleetData}
           onClose={() => setSelectedVehicle(null)}
           onNavigateTab={setActiveTab}
         />

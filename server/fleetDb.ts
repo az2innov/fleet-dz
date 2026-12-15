@@ -15,6 +15,7 @@ import {
   FleetAlert, 
   SovereignActivityLog,
   MissionOrder,
+  AssignmentOrder,
   VehicleIntervention 
 } from '../src/types.js';
 
@@ -2018,6 +2019,8 @@ export class FleetDatabase {
 
   ];
 
+  private assignmentOrders: AssignmentOrder[] = [];
+
   private missions: MissionOrder[] = [
     {
       tenantId: 'tenant-sonatrach',
@@ -3475,6 +3478,26 @@ export class FleetDatabase {
             }
           }
         }
+        if (data.vehicles && Array.isArray(data.vehicles)) {
+          for (const v of data.vehicles) {
+            const existingIdx = this.vehicles.findIndex(existing => existing.id === v.id);
+            if (existingIdx !== -1) {
+              this.vehicles[existingIdx] = v;
+            } else {
+              this.vehicles.push(v);
+            }
+          }
+        }
+        if (data.assignmentOrders && Array.isArray(data.assignmentOrders)) {
+          for (const oa of data.assignmentOrders) {
+            const existingIdx = this.assignmentOrders.findIndex(existing => existing.id === oa.id);
+            if (existingIdx !== -1) {
+              this.assignmentOrders[existingIdx] = oa;
+            } else {
+              this.assignmentOrders.push(oa);
+            }
+          }
+        }
       }
     } catch (err) {
       console.warn('[FleetDatabase] Impossible de charger persistent_store:', err);
@@ -3490,6 +3513,8 @@ export class FleetDatabase {
       fs.writeFileSync(this.storageFilePath, JSON.stringify({
         tenants: this.tenants,
         tenantUsers: this.tenantUsers,
+        vehicles: this.vehicles,
+        assignmentOrders: this.assignmentOrders,
       }, null, 2), 'utf8');
     } catch (err) {
       console.warn('[FleetDatabase] Impossible de sauvegarder persistent_store:', err);
@@ -3546,6 +3571,7 @@ export class FleetDatabase {
     this.fuelLogs = this.fuelLogs.filter(l => l.tenantId !== id);
     this.interventions = this.interventions.filter(i => i.tenantId !== id);
     this.missions = this.missions.filter(m => m.tenantId !== id);
+    this.assignmentOrders = this.assignmentOrders.filter(oa => oa.tenantId !== id);
     this.maintenanceRecords = this.maintenanceRecords.filter(r => r.tenantId !== id);
     this.accidentClaims = this.accidentClaims.filter(c => c.tenantId !== id);
     this.alerts = this.alerts.filter(a => a.tenantId !== id);
@@ -3567,6 +3593,7 @@ export class FleetDatabase {
     const fuelLogs = this.fuelLogs.filter(l => l.tenantId === tenantId);
     const interventions = this.interventions.filter(i => i.tenantId === tenantId);
     const missionOrders = this.missions.filter(m => m.tenantId === tenantId);
+    const assignmentOrders = this.assignmentOrders.filter(oa => oa.tenantId === tenantId);
     const maintenanceRecords = this.maintenanceRecords.filter(r => r.tenantId === tenantId);
     const accidentClaims = this.accidentClaims.filter(c => c.tenantId === tenantId);
     const alerts = this.alerts.filter(a => a.tenantId === tenantId);
@@ -3587,6 +3614,7 @@ export class FleetDatabase {
       fuelLogs: JSON.parse(JSON.stringify(fuelLogs)),
       interventions: JSON.parse(JSON.stringify(interventions)),
       missionOrders: JSON.parse(JSON.stringify(missionOrders)),
+      assignmentOrders: JSON.parse(JSON.stringify(assignmentOrders)),
       maintenanceRecords: JSON.parse(JSON.stringify(maintenanceRecords)),
       accidentClaims: JSON.parse(JSON.stringify(accidentClaims)),
       alerts: JSON.parse(JSON.stringify(alerts)),
@@ -3667,6 +3695,9 @@ export class FleetDatabase {
     }
     if (Array.isArray(payload.missionOrders)) {
       this.missions.push(...payload.missionOrders.map(m => ({ ...m, tenantId: targetTenantId })));
+    }
+    if (Array.isArray(payload.assignmentOrders)) {
+      this.assignmentOrders.push(...payload.assignmentOrders.map(oa => ({ ...oa, tenantId: targetTenantId })));
     }
     if (Array.isArray(payload.maintenanceRecords)) {
       this.maintenanceRecords.push(...payload.maintenanceRecords.map(r => ({ ...r, tenantId: targetTenantId })));
@@ -3886,13 +3917,61 @@ export class FleetDatabase {
       }
     };
     this.vehicles.unshift(newVehicle);
+    this.saveDynamicState();
     return newVehicle;
   }
 
   updateVehicle(id: string, updates: Partial<Vehicle>): Vehicle | undefined {
     const v = this.vehicles.find(veh => veh.id === id);
     if (!v) return undefined;
+
+    const oldPlate = v.plate;
+    const oldMileage = v.mileage;
+    const oldOpStatus = v.operationalMissionStatus;
+
+    // Si driverId est mis à jour et qu'on trouve le chauffeur, synchroniser nom et téléphone
+    if (updates.driverId && (!updates.driverName || !updates.driverPhone)) {
+      const drv = this.drivers.find(d => d.id === updates.driverId);
+      if (drv) {
+        updates.driverName = updates.driverName || drv.name;
+        updates.driverPhone = updates.driverPhone || drv.phone;
+      }
+    }
+
+    // Maintenir year et registrationYear cohérents
+    if (updates.registrationYear && !updates.year) {
+      updates.year = updates.registrationYear;
+    } else if (updates.year && !updates.registrationYear) {
+      updates.registrationYear = updates.year;
+    }
+
     Object.assign(v, updates);
+
+    // Recalcul automatique de l'usure des pneus si le kilométrage ou les paramètres pneus changent
+    if (v.tireLifespanKm && v.tireLifespanKm > 0) {
+      const kmDriven = Math.max(0, (v.mileage || 0) - (v.lastTireChangeKm || 0));
+      v.tireWearPercentage = Math.min(100, Math.round((kmDriven / v.tireLifespanKm) * 100));
+    }
+
+    const changes: string[] = [];
+    if (updates.plate && updates.plate !== oldPlate) changes.push(`Immatriculation: ${oldPlate} → ${updates.plate}`);
+    if (updates.mileage !== undefined && updates.mileage !== oldMileage) changes.push(`Odomètre: ${oldMileage} → ${updates.mileage} km`);
+    if (updates.operationalMissionStatus && updates.operationalMissionStatus !== oldOpStatus) changes.push(`État: ${updates.operationalMissionStatus}`);
+    if (changes.length === 0) changes.push('Mise à jour de la fiche technique');
+
+    this.addActivityLog({
+      tenantId: v.tenantId,
+      channel: 'internal_system',
+      type: updates.mileage !== undefined && updates.mileage !== oldMileage ? 'odometer' : 'mission',
+      title: `Fiche Véhicule Modifiée (${v.plate})`,
+      details: `${v.make} ${v.model} — ${changes.join(' • ')}`,
+      timestamp: new Date().toISOString(),
+      status: 'validated',
+      driverName: v.driverName || 'Responsable du Parc',
+      vehiclePlate: v.plate,
+    });
+
+    this.saveDynamicState();
     return v;
   }
 
@@ -3900,6 +3979,7 @@ export class FleetDatabase {
     const index = this.vehicles.findIndex(v => v.id === id);
     if (index === -1) return false;
     this.vehicles.splice(index, 1);
+    this.saveDynamicState();
     return true;
   }
 
@@ -4090,6 +4170,165 @@ export class FleetDatabase {
     const index = this.missions.findIndex(m => m.id === id);
     if (index === -1) return false;
     this.missions.splice(index, 1);
+    return true;
+  }
+
+  // ===================== ORDRES D'AFFECTATION (VÉHICULES AFFECTÉS) CRUD =====================
+
+  getAssignmentOrders(tenantId?: string): AssignmentOrder[] {
+    if (tenantId) {
+      return this.assignmentOrders.filter(oa => oa.tenantId === tenantId);
+    }
+    return this.assignmentOrders;
+  }
+
+  getAssignmentOrderById(id: string, tenantId?: string): AssignmentOrder | undefined {
+    return this.assignmentOrders.find(oa => oa.id === id && (!tenantId || oa.tenantId === tenantId));
+  }
+
+  addAssignmentOrder(
+    order: Partial<AssignmentOrder>,
+    tenantId?: string
+  ): AssignmentOrder {
+    const targetTenant = tenantId || order.tenantId || 'tenant-sonatrach';
+    const count = this.assignmentOrders.filter(oa => oa.tenantId === targetTenant).length + 1;
+    const year = new Date().getFullYear();
+    const orderNumber = `OA-${year}-${String(count).padStart(4, '0')}`;
+
+    const vehicle = this.vehicles.find(v => v.id === order.vehicleId || v.plate === order.vehiclePlate);
+
+    // Clôturer un éventuel ancien ordre d'affectation actif pour le même véhicule
+    if (vehicle) {
+      this.assignmentOrders.forEach(existing => {
+        if (existing.vehicleId === vehicle.id && existing.status === 'active') {
+          existing.status = 'returned';
+          existing.returnedAt = new Date().toISOString();
+          existing.odometerReturnKm = order.odometerStartKm ?? vehicle.mileage;
+        }
+      });
+    }
+
+    const newOrder: AssignmentOrder = {
+      id: `oa-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      tenantId: targetTenant,
+      orderNumber,
+      assignmentType: order.assignmentType || 'permanente',
+      purpose: order.purpose || "Affectation de véhicule de service pour les besoins de la structure.",
+      startDate: order.startDate || new Date().toISOString().split('T')[0],
+      endDate: order.endDate || undefined,
+      vehicleId: vehicle?.id || order.vehicleId || '',
+      vehiclePlate: vehicle?.plate || order.vehiclePlate || '',
+      vehicleModel: vehicle ? `${vehicle.make} ${vehicle.model}` : (order.vehicleModel || ''),
+      vehicleChassisNumber: vehicle?.chassisNumber || order.vehicleChassisNumber || '',
+      vehicleFuelType: vehicle?.fuelType || order.vehicleFuelType || 'diesel',
+      odometerStartKm: order.odometerStartKm !== undefined ? Number(order.odometerStartKm) : (vehicle?.mileage || 0),
+      beneficiaryId: order.beneficiaryId,
+      beneficiaryName: order.beneficiaryName || 'Affectataire',
+      beneficiaryRole: order.beneficiaryRole || 'Conducteur / Affectataire',
+      beneficiaryDepartment: order.beneficiaryDepartment || 'Direction Générale / Moyens Généraux',
+      beneficiaryPhone: order.beneficiaryPhone || '',
+      beneficiaryLicenseNumber: order.beneficiaryLicenseNumber || '',
+      beneficiaryLicenseCategory: order.beneficiaryLicenseCategory || 'B',
+      fuelAllowanceMonthlyLiters: order.fuelAllowanceMonthlyLiters ? Number(order.fuelAllowanceMonthlyLiters) : undefined,
+      handoverChecklist: order.handoverChecklist || {
+        carteGrise: true,
+        assurance: true,
+        controleTechnique: true,
+        vignette: true,
+        roueSecoursEtCric: true,
+        extincteurEtTriangle: true,
+        doubleCles: false,
+      },
+      vehicleConditionNotes: order.vehicleConditionNotes || 'Véhicule remis en bon état de marche et propre.',
+      usageConditions: order.usageConditions || "Le bénéficiaire s'engage à respecter le Code de la route algérien, les échéances de maintenance préventive, l'interdiction de prêt à un tiers non autorisé et la déclaration immédiate de tout incident ou anomalie au Responsable du Parc.",
+      status: 'active',
+      signedBy: order.signedBy || 'Responsable du Parc Automobile',
+      signedAt: new Date().toISOString(),
+      officialSeal: true,
+      createdAt: new Date().toISOString(),
+    };
+
+    this.assignmentOrders.unshift(newOrder);
+
+    // Synchroniser immédiatement l'état du véhicule à "Véhicule Affecté"
+    if (vehicle) {
+      vehicle.operationalMissionStatus = 'vehicule_affecte';
+      vehicle.status = 'active';
+      if (newOrder.odometerStartKm > 0) {
+        vehicle.mileage = newOrder.odometerStartKm;
+      }
+      if (newOrder.beneficiaryId) {
+        vehicle.driverId = newOrder.beneficiaryId;
+      }
+      vehicle.driverName = newOrder.beneficiaryName;
+      vehicle.driverPhone = newOrder.beneficiaryPhone || vehicle.driverPhone;
+    }
+
+    this.addActivityLog({
+      tenantId: targetTenant,
+      channel: 'internal_system',
+      type: 'mission',
+      title: `Ordre d'Affectation Émis (${orderNumber})`,
+      details: `Véhicule ${newOrder.vehiclePlate} (${newOrder.vehicleModel}) affecté à ${newOrder.beneficiaryName} (${newOrder.beneficiaryDepartment}) — Odomètre remise : ${newOrder.odometerStartKm.toLocaleString('fr-DZ')} km.`,
+      timestamp: new Date().toISOString(),
+      status: 'validated',
+      driverName: newOrder.beneficiaryName,
+      vehiclePlate: newOrder.vehiclePlate,
+    });
+
+    this.saveDynamicState();
+    return newOrder;
+  }
+
+  updateAssignmentOrder(id: string, updates: Partial<AssignmentOrder>): AssignmentOrder | undefined {
+    const oa = this.assignmentOrders.find(item => item.id === id);
+    if (!oa) return undefined;
+
+    Object.assign(oa, updates);
+
+    const vehicle = this.vehicles.find(v => v.id === oa.vehicleId || v.plate === oa.vehiclePlate);
+
+    if (updates.status === 'returned' || updates.status === 'cancelled') {
+      oa.returnedAt = updates.returnedAt || new Date().toISOString();
+      if (vehicle) {
+        vehicle.operationalMissionStatus = 'reserve_depot';
+        if (updates.odometerReturnKm && Number(updates.odometerReturnKm) > vehicle.mileage) {
+          vehicle.mileage = Number(updates.odometerReturnKm);
+        }
+      }
+      this.addActivityLog({
+        tenantId: oa.tenantId,
+        channel: 'internal_system',
+        type: 'mission',
+        title: updates.status === 'returned'
+          ? `Restitution Véhicule (${oa.orderNumber})`
+          : `Ordre d'Affectation Annulé (${oa.orderNumber})`,
+        details: `Véhicule ${oa.vehiclePlate} restitué au dépôt par ${oa.beneficiaryName}${updates.odometerReturnKm ? ` à ${Number(updates.odometerReturnKm).toLocaleString('fr-DZ')} km` : ''}.`,
+        timestamp: new Date().toISOString(),
+        status: 'validated',
+        driverName: oa.beneficiaryName,
+        vehiclePlate: oa.vehiclePlate,
+      });
+    } else if (updates.status === 'active' && vehicle) {
+      vehicle.operationalMissionStatus = 'vehicule_affecte';
+    }
+
+    this.saveDynamicState();
+    return oa;
+  }
+
+  deleteAssignmentOrder(id: string): boolean {
+    const index = this.assignmentOrders.findIndex(oa => oa.id === id);
+    if (index === -1) return false;
+    const removed = this.assignmentOrders[index];
+    this.assignmentOrders.splice(index, 1);
+    if (removed.status === 'active') {
+      const vehicle = this.vehicles.find(v => v.id === removed.vehicleId);
+      if (vehicle && vehicle.operationalMissionStatus === 'vehicule_affecte') {
+        vehicle.operationalMissionStatus = 'reserve_depot';
+      }
+    }
+    this.saveDynamicState();
     return true;
   }
 

@@ -20,31 +20,118 @@ import {
   Eye,
   Layers,
   ClipboardCheck,
-  ExternalLink
+  ExternalLink,
+  Edit3,
+  FileSignature,
+  Printer,
+  RotateCcw
 } from 'lucide-react';
-import { Vehicle, FuelLog, MaintenanceRecord, OperationalMissionStatus, VehicleCategory, VehicleIntervention } from '../types.js';
+import { Vehicle, Driver, FuelLog, MaintenanceRecord, OperationalMissionStatus, VehicleCategory, VehicleIntervention, AssignmentOrder, UserSession } from '../types.js';
 import { OfficialDIModal, OfficialFRModal } from './InterventionsManager.js';
+import { VehicleFormModal } from './VehicleFormModal.js';
+import { CreateAssignmentOrderModal, OfficialAssignmentOrderPrintModal } from './AssignmentOrderModal.js';
 
 interface VehicleDetailModalProps {
   vehicle: Vehicle;
+  drivers?: Driver[];
   fuelLogs: FuelLog[];
   maintenanceRecords: MaintenanceRecord[];
   interventions?: VehicleIntervention[];
+  assignments?: AssignmentOrder[];
+  userSession?: UserSession;
+  organizationName?: string;
+  onRefreshData?: () => void;
   onClose: () => void;
   onNavigateTab: (tab: any) => void;
 }
 
 export const VehicleDetailModal: React.FC<VehicleDetailModalProps> = ({
   vehicle,
+  drivers = [],
   fuelLogs,
   maintenanceRecords,
   interventions = [],
+  assignments = [],
+  userSession,
+  organizationName,
+  onRefreshData,
   onClose,
   onNavigateTab,
 }) => {
   const [previewCarteGrise, setPreviewCarteGrise] = useState(false);
   const [selectedDIForPrint, setSelectedDIForPrint] = useState<VehicleIntervention | null>(null);
   const [selectedFRForPrint, setSelectedFRForPrint] = useState<VehicleIntervention | null>(null);
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [isCreateOAOpen, setIsCreateOAOpen] = useState(false);
+  const [oaForPrint, setOaForPrint] = useState<AssignmentOrder | null>(null);
+
+  const canManageFleet =
+    !userSession ||
+    userSession.role === 'fleet_manager' ||
+    userSession.role === 'super_admin' ||
+    userSession.role === 'root';
+
+  const vehicleAssignments = assignments.filter(
+    (a) => a.vehicleId === vehicle.id || a.vehiclePlate === vehicle.plate
+  );
+  const activeAssignment = vehicleAssignments.find((a) => a.status === 'active');
+
+  const handleSaveEditedVehicle = async (vehicleData: Partial<Vehicle>) => {
+    try {
+      const tenantId =
+        localStorage.getItem('dz_fleet_current_tenant') ||
+        userSession?.inspectedTenantId ||
+        userSession?.tenantId ||
+        'tenant-sonatrach';
+
+      const res = await fetch(`/api/fleet/vehicles/${vehicle.id}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-tenant-id': tenantId,
+        },
+        body: JSON.stringify(vehicleData),
+      });
+      if (res.ok) {
+        setIsEditModalOpen(false);
+        if (onRefreshData) onRefreshData();
+        // Si le véhicule passe à "Véhicule Affecté" sans Ordre d'Affectation actif, ouvrir la création de l'OA
+        if (vehicleData.operationalMissionStatus === 'vehicule_affecte' && !activeAssignment) {
+          setIsCreateOAOpen(true);
+        }
+      }
+    } catch (err) {
+      console.error('Failed to update vehicle:', err);
+    }
+  };
+
+  const handleReturnAssignment = async (oa: AssignmentOrder) => {
+    const returnKmStr = window.prompt(
+      `Restitution du véhicule ${vehicle.plate} (${oa.orderNumber}).\nConfirmez le kilométrage odomètre à la restitution (km) :`,
+      String(vehicle.mileage)
+    );
+    if (returnKmStr === null) return;
+    const odometerReturnKm = Number(returnKmStr) || vehicle.mileage;
+    try {
+      const tenantId =
+        localStorage.getItem('dz_fleet_current_tenant') ||
+        userSession?.inspectedTenantId ||
+        userSession?.tenantId ||
+        'tenant-sonatrach';
+
+      await fetch(`/api/fleet/assignments/${oa.id}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-tenant-id': tenantId,
+        },
+        body: JSON.stringify({ status: 'returned', odometerReturnKm }),
+      });
+      if (onRefreshData) onRefreshData();
+    } catch (err) {
+      console.error('Failed to return assignment:', err);
+    }
+  };
 
   const vehicleFuel = fuelLogs.filter(f => f.vehiclePlate === vehicle.plate);
   const vehicleMaint = maintenanceRecords.filter(m => m.vehiclePlate === vehicle.plate);
@@ -64,6 +151,8 @@ export const VehicleDetailModal: React.FC<VehicleDetailModalProps> = ({
     switch (status) {
       case 'reserve_depot':
         return { label: 'En Réserve au Dépôt (Disponible)', color: 'bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-500/15 dark:text-emerald-300' };
+      case 'vehicule_affecte':
+        return { label: 'Véhicule Affecté', color: 'bg-purple-50 text-purple-700 border-purple-300 dark:bg-purple-500/15 dark:text-purple-300' };
       case 'en_mission':
         return { label: 'En Mission Active (Sur la Route)', color: 'bg-indigo-50 text-indigo-700 border-indigo-300 dark:bg-indigo-500/15 dark:text-indigo-300' };
       case 'retour_mission':
@@ -129,7 +218,29 @@ export const VehicleDetailModal: React.FC<VehicleDetailModalProps> = ({
             </p>
           </div>
 
-          <div className="mr-8">
+          <div className="mr-10 flex items-center gap-2 flex-wrap justify-end">
+            {canManageFleet && (
+              <button
+                type="button"
+                onClick={() => setIsEditModalOpen(true)}
+                className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-sm flex items-center gap-1.5 transition-all cursor-pointer"
+                title="Modifier l'odomètre, le statut, l'immatriculation et la fiche véhicule"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                Modifier le véhicule
+              </button>
+            )}
+            {canManageFleet && !activeAssignment && vehicle.operationalMissionStatus !== 'reforme' && (
+              <button
+                type="button"
+                onClick={() => setIsCreateOAOpen(true)}
+                className="px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold shadow-sm flex items-center gap-1.5 transition-all cursor-pointer"
+                title="Affecter ce véhicule et générer son Ordre d'Affectation officiel"
+              >
+                <FileSignature className="w-3.5 h-3.5" />
+                Ordre d'Affectation
+              </button>
+            )}
             <span className={`px-3 py-1 text-xs font-bold rounded-full border ${
               vehicle.status === 'active'
                 ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20'
@@ -137,10 +248,69 @@ export const VehicleDetailModal: React.FC<VehicleDetailModalProps> = ({
                 ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/20'
                 : 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/10 dark:text-rose-400 dark:border-rose-500/20'
             }`}>
-              {vehicle.status === 'active' ? 'En Service' : vehicle.status === 'maintenance' ? 'En Révision' : 'En Sinistre'}
+              {vehicle.status === 'active' ? 'En Service' : vehicle.status === 'maintenance' ? 'En Révision' : vehicle.status === 'retired' ? 'Réformé' : 'En Sinistre'}
             </span>
           </div>
         </div>
+
+        {/* Bloc Ordre d'Affectation (pour les Véhicules Affectés) */}
+        {(activeAssignment || vehicle.operationalMissionStatus === 'vehicule_affecte') && (
+          <div className="mt-5 p-4 rounded-2xl bg-purple-50/70 dark:bg-purple-950/25 border border-purple-300/80 dark:border-purple-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            {activeAssignment ? (
+              <>
+                <div className="space-y-1 text-xs">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-mono font-extrabold text-purple-800 dark:text-purple-300 bg-white dark:bg-[#121929] px-2.5 py-0.5 rounded-lg border border-purple-300 dark:border-purple-500/40">
+                      {activeAssignment.orderNumber}
+                    </span>
+                    <span className="font-bold text-purple-900 dark:text-purple-200">
+                      Ordre d'Affectation Actif ({activeAssignment.assignmentType})
+                    </span>
+                  </div>
+                  <p className="text-slate-700 dark:text-slate-300">
+                    Affecté à <strong>{activeAssignment.beneficiaryName}</strong> ({activeAssignment.beneficiaryRole} — {activeAssignment.beneficiaryDepartment}) depuis le <strong>{activeAssignment.startDate}</strong> • Odomètre remise : <strong className="font-mono">{activeAssignment.odometerStartKm.toLocaleString('fr-DZ')} km</strong>
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => setOaForPrint(activeAssignment)}
+                    className="px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm cursor-pointer transition-all"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    Voir / Imprimer l'OA (A4)
+                  </button>
+                  {canManageFleet && (
+                    <button
+                      type="button"
+                      onClick={() => handleReturnAssignment(activeAssignment)}
+                      className="px-3 py-2 rounded-xl bg-white dark:bg-[#121929] hover:bg-slate-100 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      Restituer au Dépôt
+                    </button>
+                  )}
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="text-xs text-purple-900 dark:text-purple-200">
+                  <strong>Véhicule Affecté sans Ordre d'Affectation officiel :</strong> Émettez l'Ordre d'Affectation pour formaliser la prise en charge du véhicule et imprimer le justificatif A4.
+                </div>
+                {canManageFleet && (
+                  <button
+                    type="button"
+                    onClick={() => setIsCreateOAOpen(true)}
+                    className="px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold flex items-center gap-1.5 shrink-0 shadow-sm cursor-pointer"
+                  >
+                    <FileSignature className="w-3.5 h-3.5" />
+                    Émettre l'Ordre d'Affectation
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        )}
 
         {/* 2, 3 & 4. Caractéristiques Mécaniques & Transmission */}
         <div className="my-5 p-4 rounded-2xl bg-amber-50/30 dark:bg-[#0c121e] border border-amber-200/60 dark:border-[#1e2a3f]">
@@ -617,6 +787,42 @@ export const VehicleDetailModal: React.FC<VehicleDetailModalProps> = ({
         <OfficialFRModal
           intervention={selectedFRForPrint}
           onClose={() => setSelectedFRForPrint(null)}
+        />
+      )}
+
+      {/* Modal Édition Complète du Véhicule */}
+      {isEditModalOpen && (
+        <VehicleFormModal
+          vehicle={vehicle}
+          drivers={drivers}
+          isOpen={isEditModalOpen}
+          onClose={() => setIsEditModalOpen(false)}
+          onSave={handleSaveEditedVehicle}
+        />
+      )}
+
+      {/* Modal Création Ordre d'Affectation */}
+      {isCreateOAOpen && (
+        <CreateAssignmentOrderModal
+          isOpen={isCreateOAOpen}
+          onClose={() => setIsCreateOAOpen(false)}
+          vehicles={[vehicle]}
+          drivers={drivers}
+          preselectedVehicle={vehicle}
+          userSession={userSession}
+          onCreated={(createdOrder) => {
+            if (onRefreshData) onRefreshData();
+            setOaForPrint(createdOrder);
+          }}
+        />
+      )}
+
+      {/* Modal Impression Ordre d'Affectation Officiel (A4) */}
+      {oaForPrint && (
+        <OfficialAssignmentOrderPrintModal
+          order={oaForPrint}
+          organizationName={organizationName}
+          onClose={() => setOaForPrint(null)}
         />
       )}
     </div>

@@ -763,6 +763,39 @@ async function startServer() {
     }
   });
 
+  // Fleet Assignment Orders (Ordres d'Affectation pour Véhicules Affectés) CRUD
+  app.get('/api/fleet/assignments', (req: Request, res: Response) => {
+    res.json(fleetDb.getAssignmentOrders(extractTenant(req)));
+  });
+
+  app.post('/api/fleet/assignments', (req: Request, res: Response) => {
+    try {
+      const newOA = fleetDb.addAssignmentOrder(req.body, extractTenant(req));
+      res.status(201).json(newOA);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.put('/api/fleet/assignments/:id', (req: Request, res: Response) => {
+    try {
+      const updated = fleetDb.updateAssignmentOrder(req.params.id, req.body);
+      if (!updated) return res.status(404).json({ error: "Ordre d'affectation non trouvé" });
+      res.json(updated);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.delete('/api/fleet/assignments/:id', (req: Request, res: Response) => {
+    try {
+      const ok = fleetDb.deleteAssignmentOrder(req.params.id);
+      res.json({ success: ok });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
   // ===================== INTERVENTIONS CRUD & DOCUMENTS (DI & FR) =====================
   app.get('/api/fleet/interventions', (req: Request, res: Response) => {
     const tenantId = extractTenant(req);

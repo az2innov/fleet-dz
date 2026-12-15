@@ -486,6 +486,7 @@ export const VehicleFormModal: React.FC<VehicleFormModalProps> = ({
                     className="w-full bg-emerald-50/50 dark:bg-[#0c121e] border border-emerald-300 dark:border-emerald-600/40 rounded-xl px-3 py-2 text-sm text-slate-900 dark:text-white font-semibold focus:outline-none focus:ring-1 focus:ring-emerald-500"
                   >
                     <option value="reserve_depot">En Réserve au Dépôt (Disponible)</option>
+                    <option value="vehicule_affecte">Véhicule Affecté (Ordre d'Affectation)</option>
                     <option value="en_mission">En Mission Active (Sur la Route)</option>
                     <option value="retour_mission">Retour de Mission (Débriefing)</option>
                     <option value="maintenance">En Révision (Atelier Mécanique)</option>
@@ -524,6 +525,15 @@ export const VehicleFormModal: React.FC<VehicleFormModalProps> = ({
                   />
                 </div>
               </div>
+
+              {operationalMissionStatus === 'vehicule_affecte' && (
+                <div className="p-3 rounded-xl bg-purple-50 dark:bg-purple-950/30 border border-purple-300/70 dark:border-purple-500/30 text-purple-900 dark:text-purple-200 text-xs flex items-center gap-2.5">
+                  <FileCheck className="w-4 h-4 text-purple-600 dark:text-purple-400 shrink-0" />
+                  <span>
+                    <strong>État « Véhicule Affecté » sélectionné :</strong> Après validation, vous pourrez émettre ou imprimer l'<strong>Ordre d'Affectation officiel (A4)</strong> associé à ce véhicule.
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* SECTION 2, 3 & 4: Moteur, Boîte à Vitesses & Traction (Essieux) */}
