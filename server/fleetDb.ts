@@ -3728,6 +3728,24 @@ export class FleetDatabase {
     });
   }
 
+  getRootUsers(): TenantUser[] {
+    return this.tenantUsers.filter(u => u.role === 'root' || u.tenantId === 'platform-root');
+  }
+
+  getRootUserByEmail(email?: string): TenantUser | undefined {
+    const roots = this.getRootUsers();
+    const cleanEmail = (email || '').trim().toLowerCase();
+    if (!cleanEmail) {
+      return roots.length === 1 ? roots[0] : undefined;
+    }
+    const exact = roots.find(u => u.email.trim().toLowerCase() === cleanEmail);
+    if (exact) return exact;
+    if (roots.length === 1 && (cleanEmail === 'root@dzfleet.dz' || cleanEmail === 'az2innov@gmail.com')) {
+      return roots[0];
+    }
+    return undefined;
+  }
+
   addTenantUser(user: Omit<TenantUser, 'id'>): TenantUser {
     const newUser: TenantUser = {
       ...user,

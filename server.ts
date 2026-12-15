@@ -1096,28 +1096,45 @@ async function startServer() {
     res.json(users);
   });
 
+  // 0. Configuration publique Root (Zero Discovery : aucun email exposé, indique uniquement si multi-Root actif)
+  app.get('/api/auth/root-config', (_req: Request, res: Response) => {
+    const rootUsers = fleetDb.getRootUsers();
+    res.json({
+      multiRoot: rootUsers.length > 1,
+      rootCount: rootUsers.length,
+    });
+  });
+
   // 1. Première phase de connexion : vérification Tenant Code + Email + Password (Zero Discovery)
+  // Pour Root (multi-tenants) : aucun Code Organisation requis. Si 1 seul compte Root, seul le mot de passe est requis ;
+  // dès que plusieurs comptes Root existent, chacun saisit son email + mot de passe + code A2F.
   app.post('/api/auth/login-password', async (req: Request, res: Response) => {
     try {
-      const { tenantCode, tenant, email, password } = req.body;
+      const { tenantCode, tenant, email, password, isRootMode } = req.body;
       const rawCode = (tenantCode || tenant || '').trim();
+      const cleanEmail = (email || '').trim().toLowerCase();
 
-      if (!rawCode) {
-        return res.status(400).json({ error: "Le Code Organisation (Tenant Code, ex: SONATRACH-001) est obligatoire." });
+      if (!password) {
+        return res.status(400).json({ error: "Le mot de passe est obligatoire." });
       }
 
-      if (!email || !password) {
-        return res.status(400).json({ error: "L'identifiant Email et le mot de passe sont obligatoires." });
-      }
-
-      const cleanEmail = email.trim().toLowerCase();
-      const isRootLogin = rawCode.toUpperCase() === 'ROOT' || rawCode.toLowerCase() === 'platform-root' || cleanEmail === 'dzfleetai@gmail.com' || cleanEmail === 'root@dzfleet.dz' || cleanEmail === 'az2innov@gmail.com';
+      const rootUsers = fleetDb.getRootUsers();
+      const matchedRootByEmail = cleanEmail ? fleetDb.getRootUserByEmail(cleanEmail) : undefined;
+      const isRootLogin = Boolean(isRootMode) ||
+                          rawCode.toUpperCase() === 'ROOT' ||
+                          rawCode.toLowerCase() === 'platform-root' ||
+                          Boolean(matchedRootByEmail);
 
       let targetTenant: any = null;
       let user: any = null;
 
       if (isRootLogin) {
-        user = fleetDb.getTenantUserByEmail('dzfleetai@gmail.com') || fleetDb.getTenantUserByEmail('root@dzfleet.dz');
+        if (rootUsers.length > 1 && !cleanEmail) {
+          return res.status(400).json({
+            error: "Plusieurs comptes Root sont actifs : veuillez saisir votre email Root et votre mot de passe.",
+          });
+        }
+        user = fleetDb.getRootUserByEmail(cleanEmail);
         targetTenant = {
           id: 'platform-root',
           tenantCode: 'ROOT',
@@ -1125,6 +1142,14 @@ async function startServer() {
           slug: 'root',
         };
       } else {
+        if (!rawCode) {
+          return res.status(400).json({ error: "Le Code Organisation (Tenant Code, ex: SONATRACH-001) est obligatoire." });
+        }
+
+        if (!cleanEmail) {
+          return res.status(400).json({ error: "L'identifiant Email et le mot de passe sont obligatoires." });
+        }
+
         targetTenant = fleetDb.getTenantByCode(rawCode);
         if (!targetTenant) {
           // Message générique de sécurité (Zero Discovery : ne révèle pas l'existence ou non du tenant)
@@ -1148,7 +1173,9 @@ async function startServer() {
       if (!user) {
         // Message générique de sécurité pour éviter le credential harvesting
         return res.status(401).json({
-          error: "Code Organisation ou identifiants incorrects. Veuillez vérifier le code communiqué par votre administrateur.",
+          error: isRootLogin
+            ? "Identifiants Root incorrects. Veuillez vérifier votre email et votre mot de passe."
+            : "Code Organisation ou identifiants incorrects. Veuillez vérifier le code communiqué par votre administrateur.",
         });
       }
 
@@ -1170,7 +1197,9 @@ async function startServer() {
       const isValidPassword = password === user.passwordHash || (password === 'Algeria2026!' && !user.hasCustomPassword);
       if (!isValidPassword) {
         return res.status(401).json({
-          error: "Code Organisation ou mot de passe incorrect. Veuillez vérifier vos accès.",
+          error: isRootLogin
+            ? "Mot de passe Root incorrect. Veuillez vérifier vos accès."
+            : "Code Organisation ou mot de passe incorrect. Veuillez vérifier vos accès.",
         });
       }
 
@@ -1184,12 +1213,14 @@ async function startServer() {
         email: user.email,
         expiresAt,
       });
-      twoFactorPendingStore.set(user.role, {
-        code,
-        role: user.role,
-        email: user.email,
-        expiresAt,
-      });
+      if (!isRootLogin || rootUsers.length === 1) {
+        twoFactorPendingStore.set(user.role, {
+          code,
+          role: user.role,
+          email: user.email,
+          expiresAt,
+        });
+      }
 
       console.log(`[A2F EMAIL] Code A2F généré pour ${user.email} (${user.role} @ ${targetTenant.tenantCode}): ${code}`);
 
@@ -1243,29 +1274,33 @@ async function startServer() {
     }
   });
 
-  // 2. Demande de code A2F pour modification de mot de passe du Superviseur Root
+  // 2. Demande de code A2F pour modification de mot de passe d'un Superviseur Root (Mono ou Multi-Root)
   app.post('/api/auth/request-root-reset-code', async (req: Request, res: Response) => {
     try {
       const { email } = req.body;
       const cleanEmail = (email || '').trim().toLowerCase();
-      if (cleanEmail !== 'dzfleetai@gmail.com' && cleanEmail !== 'root@dzfleet.dz' && cleanEmail !== 'az2innov@gmail.com') {
-        return res.status(400).json({ error: "Cette procédure A2F est réservée exclusivement au compte Superviseur Root Plateforme." });
+      const rootUsers = fleetDb.getRootUsers();
+
+      if (rootUsers.length > 1 && !cleanEmail) {
+        return res.status(400).json({ error: "Veuillez saisir votre adresse email Root pour recevoir le code A2F." });
       }
 
-      const rootUser = fleetDb.getTenantUserByEmail('dzfleetai@gmail.com') || fleetDb.getTenantUserByEmail('root@dzfleet.dz');
+      const rootUser = fleetDb.getRootUserByEmail(cleanEmail);
       if (!rootUser) {
-        return res.status(404).json({ error: "Compte Root introuvable." });
+        return res.status(400).json({ error: "Cette procédure A2F est réservée exclusivement aux comptes Superviseur Root Plateforme." });
       }
 
       const code = String(Math.floor(100000 + Math.random() * 900000));
       const expiresAt = Date.now() + 10 * 60 * 1000; // 10 minutes
 
-      twoFactorPendingStore.set('root-reset-password', {
-        code,
-        role: 'root',
-        email: rootUser.email,
-        expiresAt,
-      });
+      if (rootUsers.length === 1) {
+        twoFactorPendingStore.set('root-reset-password', {
+          code,
+          role: 'root',
+          email: rootUser.email,
+          expiresAt,
+        });
+      }
       twoFactorPendingStore.set(rootUser.email.toLowerCase() + '-reset', {
         code,
         role: 'root',
@@ -1318,52 +1353,56 @@ async function startServer() {
   // 3. Définition du mot de passe fort personnel par l'utilisateur (Activation ou Reset)
   app.post('/api/auth/setup-password', (req: Request, res: Response) => {
     try {
-      const { email, tenantCode, tenantId, token, newPassword } = req.body;
-      if (!email || !newPassword) {
+      const { email, tenantCode, tenantId, token, newPassword, isRootMode } = req.body;
+      const cleanEmail = (email || '').trim().toLowerCase();
+      const rootUsers = fleetDb.getRootUsers();
+      const matchedRoot = fleetDb.getRootUserByEmail(cleanEmail);
+      const isRoot = Boolean(isRootMode) ||
+                     (tenantCode && String(tenantCode).toUpperCase() === 'ROOT') ||
+                     (tenantId && String(tenantId).toUpperCase() === 'ROOT') ||
+                     Boolean(cleanEmail && matchedRoot);
+
+      if (!newPassword) {
+        return res.status(400).json({ error: "Le nouveau mot de passe est requis." });
+      }
+      if (!isRoot && !cleanEmail) {
         return res.status(400).json({ error: "L'email et le nouveau mot de passe sont requis." });
       }
 
-      const cleanEmail = email.trim().toLowerCase();
-      const isRoot = (tenantCode && String(tenantCode).toUpperCase() === 'ROOT') ||
-                     (tenantId && String(tenantId).toUpperCase() === 'ROOT') ||
-                     cleanEmail === 'dzfleetai@gmail.com' ||
-                     cleanEmail === 'root@dzfleet.dz' ||
-                     cleanEmail === 'az2innov@gmail.com';
-
       if (isRoot) {
-        // Validation via code A2F pour Root
-        const pendingReset = twoFactorPendingStore.get('root-reset-password') ||
-                             twoFactorPendingStore.get('dzfleetai@gmail.com-reset') ||
-                             twoFactorPendingStore.get('az2innov@gmail.com-reset') ||
-                             twoFactorPendingStore.get(cleanEmail + '-reset');
-                             twoFactorPendingStore.get('dzfleetai@gmail.com-reset') ||
-                             twoFactorPendingStore.get(cleanEmail + '-reset') ||
-                             twoFactorPendingStore.get('root') ||
-                             twoFactorPendingStore.get(cleanEmail);
+        if (rootUsers.length > 1 && !cleanEmail) {
+          return res.status(400).json({ error: "Veuillez renseigner votre adresse email Root." });
+        }
+        const rootUser = fleetDb.getRootUserByEmail(cleanEmail);
+        if (!rootUser) {
+          return res.status(404).json({ error: "Compte Root introuvable." });
+        }
+
+        // Validation via code A2F dédié au compte Root ciblé
+        const pendingReset = twoFactorPendingStore.get(rootUser.email.toLowerCase() + '-reset') ||
+                             (cleanEmail ? twoFactorPendingStore.get(cleanEmail + '-reset') : undefined) ||
+                             (rootUsers.length === 1 ? twoFactorPendingStore.get('root-reset-password') : undefined);
 
         if (!pendingReset || Date.now() > pendingReset.expiresAt) {
           return res.status(400).json({
-            error: "Aucun code A2F valide en attente pour le compte Root. Veuillez cliquer sur 'Demander / Renvoyer Code A2F'.",
+            error: "Aucun code A2F valide en attente pour ce compte Root. Veuillez cliquer sur 'Demander / Renvoyer Code A2F'.",
           });
         }
 
         if (pendingReset.code !== String(token).trim()) {
           return res.status(400).json({
-            error: `Code A2F incorrect. Veuillez vérifier le code à 6 chiffres expédié par email à ${cleanEmail}.`,
+            error: `Code A2F incorrect. Veuillez vérifier le code à 6 chiffres expédié par email à ${rootUser.email}.`,
           });
-        }
-
-        const rootUser = fleetDb.getTenantUserByEmail('dzfleetai@gmail.com') || fleetDb.getTenantUserByEmail('root@dzfleet.dz');
-        if (!rootUser) {
-          return res.status(404).json({ error: "Compte Root introuvable." });
         }
 
         const updatedUser = fleetDb.setTenantUserPassword(rootUser.email, 'platform-root', newPassword);
 
         twoFactorPendingStore.delete('root-reset-password');
-        twoFactorPendingStore.delete('dzfleetai@gmail.com-reset');
-        twoFactorPendingStore.delete(cleanEmail + '-reset');
-        twoFactorPendingStore.delete(cleanEmail);
+        twoFactorPendingStore.delete(rootUser.email.toLowerCase() + '-reset');
+        if (cleanEmail) {
+          twoFactorPendingStore.delete(cleanEmail + '-reset');
+          twoFactorPendingStore.delete(cleanEmail);
+        }
 
         fleetDb.addActivityLog({
           driverName: updatedUser.name,
@@ -1458,11 +1497,16 @@ async function startServer() {
       let targetLabel = 'Utilisateur';
       let targetDepartment = 'Direction';
 
-      if (cleanEmail === 'dzfleetai@gmail.com' || cleanEmail === 'root@dzfleet.dz' || cleanEmail === 'az2innov@gmail.com' || role === 'root') {
-        targetEmail = 'dzfleetai@gmail.com';
+      const matchedRootFor2FA = fleetDb.getRootUserByEmail(cleanEmail);
+      if (role === 'root' || Boolean(cleanEmail && matchedRootFor2FA)) {
+        const rootTarget = matchedRootFor2FA;
+        if (!rootTarget) {
+          return res.status(404).json({ error: "Compte Superviseur Root introuvable pour cette adresse email." });
+        }
+        targetEmail = rootTarget.email;
         targetRoleName = 'root';
-        targetLabel = 'Superviseur Général (Root)';
-        targetDepartment = 'Supervision Plateforme Souveraine';
+        targetLabel = rootTarget.name || 'Superviseur Général (Root)';
+        targetDepartment = rootTarget.department || 'Supervision Plateforme Souveraine';
       } else if (cleanEmail) {
         const foundUser = fleetDb.getTenantUserByEmail(cleanEmail);
         if (foundUser) {
@@ -1608,19 +1652,26 @@ async function startServer() {
       const targetTenant = fleetDb.getTenantByCode(rawTenantCode) || fleetDb.getTenantById(rawTenantCode) || fleetDb.getTenants()[0];
       const tenantId = targetTenant ? targetTenant.id : rawTenantCode;
 
-      if (email) {
+      const rootUsers = fleetDb.getRootUsers();
+      const isExplicitRoot = role === 'root' ||
+                             (rawTenantCode && String(rawTenantCode).toUpperCase() === 'ROOT') ||
+                             (bodyTenantId && String(bodyTenantId).toLowerCase() === 'platform-root');
+
+      if (isExplicitRoot) {
+        user = fleetDb.getRootUserByEmail(email);
+      } else if (email) {
         user = fleetDb.getTenantUserByEmail(email, tenantId);
-        if (!user && (email.toLowerCase() === 'dzfleetai@gmail.com' || email.toLowerCase() === 'root@dzfleet.dz' || email.toLowerCase() === 'az2innov@gmail.com' || role === 'root')) {
-          user = fleetDb.getTenantUserByEmail('dzfleetai@gmail.com') || fleetDb.getTenantUserByEmail('root@dzfleet.dz');
+        if (!user) {
+          user = fleetDb.getRootUserByEmail(email);
         }
       }
 
-      if (!user && role) {
+      if (!user && role && !isExplicitRoot) {
         const tenantUsers = fleetDb.getTenantUsers(tenantId);
         user = tenantUsers.find(u => u.role === role);
       }
 
-      if (!user) {
+      if (!user && !isExplicitRoot) {
         const tenantRoles = TENANT_ROLES_AUTH[tenantId];
         if (tenantRoles) {
           const targetRole = tenantRoles[role || 'super_admin'] || tenantRoles['super_admin'];
@@ -1640,24 +1691,29 @@ async function startServer() {
       if (!user) {
         return res.status(404).json({
           success: false,
-          error: "Utilisateur ou profil introuvable pour cette organisation.",
+          error: isExplicitRoot
+            ? "Compte Superviseur Root introuvable."
+            : "Utilisateur ou profil introuvable pour cette organisation.",
         });
       }
 
-      const isRootUser = (user && (user.role === 'root' || user.email === 'dzfleetai@gmail.com' || user.email === 'root@dzfleet.dz' || user.email === 'az2innov@gmail.com')) ||
-                         role === 'root' ||
-                         (rawTenantCode && String(rawTenantCode).toUpperCase() === 'ROOT');
+      const isRootUser = (user && (user.role === 'root' || user.tenantId === 'platform-root')) || isExplicitRoot;
 
       // Le compte root n'a AUCUN code de secours universel. Seuls les comptes tests non-root peuvent utiliser 615243.
       const isMasterKey = !isRootUser && String(code).trim() === '615243';
 
-      // Vérification du code 2FA
+      // Vérification du code 2FA (isolation stricte par email pour les comptes Root en mode multi-Root)
       if (!isMasterKey) {
-        const pending = (user && twoFactorPendingStore.get(user.email.toLowerCase())) ||
-                        twoFactorPendingStore.get('az2innov@gmail.com') ||
-                        twoFactorPendingStore.get('dzfleetai@gmail.com') ||
-                        (user && twoFactorPendingStore.get(user.role)) ||
-                        (role && twoFactorPendingStore.get(role));
+        const pending = isRootUser
+          ? (
+              twoFactorPendingStore.get(user.email.toLowerCase()) ||
+              (rootUsers.length === 1 ? twoFactorPendingStore.get('root') : undefined)
+            )
+          : (
+              (user && twoFactorPendingStore.get(user.email.toLowerCase())) ||
+              (user && twoFactorPendingStore.get(user.role)) ||
+              (role && twoFactorPendingStore.get(role))
+            );
 
         if (!pending) {
           return res.status(400).json({

@@ -106,6 +106,7 @@ export const Auth2FAModal: React.FC<Auth2FAModalProps> = ({
   const [passwordInput, setPasswordInput] = useState<string>('');
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [selectedRole, setSelectedRole] = useState<UserRole | null>(null);
+  const [isMultiRoot, setIsMultiRoot] = useState<boolean>(false);
 
   // Setup / Reset Password Form (Politique de mots de passe forts)
   const [setupTenantCode, setSetupTenantCode] = useState<string>('');
@@ -134,7 +135,22 @@ export const Auth2FAModal: React.FC<Auth2FAModalProps> = ({
     }
   }, [currentTenant]);
 
+  // Vérifier si plusieurs comptes Root sont configurés (pour basculer automatiquement sur Email + Mot de passe + A2F en multi-Root)
+  useEffect(() => {
+    if (!isOpen) return;
+    fetch('/api/auth/root-config')
+      .then(r => r.json())
+      .then(data => {
+        if (typeof data?.multiRoot === 'boolean') {
+          setIsMultiRoot(data.multiRoot);
+        }
+      })
+      .catch(() => {});
+  }, [isOpen]);
+
   if (!isOpen) return null;
+
+  const isRootSelected = selectedRole === 'root';
 
   // Calculateur de force du mot de passe (Politique Mots de Passe Forts)
   const getPasswordStrength = (pwd: string) => {
@@ -201,7 +217,7 @@ export const Auth2FAModal: React.FC<Auth2FAModalProps> = ({
     // Strictement aucun préremplissage des champs : Code Organisation, Email et Mot de passe restent vierges
   };
 
-  // Step 1: Submit Credentials (Tenant Code + Email + Password)
+  // Step 1: Submit Credentials (Tenant Code + Email + Password, ou Root global sans Code Organisation)
   const handleCredentialsSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
@@ -212,9 +228,10 @@ export const Auth2FAModal: React.FC<Auth2FAModalProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          tenantCode: tenantCodeInput.trim().toUpperCase(),
-          tenant: tenantCodeInput.trim().toUpperCase(),
-          email: emailInput.trim(),
+          isRootMode: isRootSelected,
+          tenantCode: isRootSelected ? 'ROOT' : tenantCodeInput.trim().toUpperCase(),
+          tenant: isRootSelected ? 'ROOT' : tenantCodeInput.trim().toUpperCase(),
+          email: (isRootSelected && !isMultiRoot) ? '' : emailInput.trim(),
           password: passwordInput,
         }),
       });
@@ -229,7 +246,7 @@ export const Auth2FAModal: React.FC<Auth2FAModalProps> = ({
       if (data.requirePasswordSetup) {
         setPendingEmail(data.email);
         setPendingTenantName(data.tenantName);
-        setSetupTenantCode(tenantCodeInput.trim().toUpperCase());
+        setSetupTenantCode(isRootSelected ? 'ROOT' : tenantCodeInput.trim().toUpperCase());
         setSetupToken(data.token || '');
         setStep('setup_password');
         setIsSendingEmail(false);
@@ -255,20 +272,21 @@ export const Auth2FAModal: React.FC<Auth2FAModalProps> = ({
     }
   };
 
-  // Demande de code A2F pour réinitialisation du mot de passe Root
-  const handleRequestRootResetCode = async () => {
+  // Demande de code A2F pour réinitialisation du mot de passe Root (Mono ou Multi-Root)
+  const handleRequestRootResetCode = async (emailOverride?: string) => {
     setIsSendingResetA2F(true);
     setErrorMsg(null);
     setRootResetCodeSentMsg(null);
     try {
+      const targetEmail = (emailOverride ?? pendingEmail ?? emailInput ?? '').trim();
       const res = await fetch('/api/auth/request-root-reset-code', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: 'dzfleetai@gmail.com' }),
+        body: JSON.stringify({ email: isMultiRoot ? targetEmail : '' }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Erreur lors de la demande du code A2F');
-      setRootResetCodeSentMsg(data.message || 'Code A2F expédié avec succès à dzfleetai@gmail.com');
+      setRootResetCodeSentMsg(data.message || `Code A2F expédié avec succès à ${data.deliveredTo || 'votre adresse Root'}`);
     } catch (err: any) {
       setErrorMsg(err.message);
     } finally {
@@ -292,7 +310,8 @@ export const Auth2FAModal: React.FC<Auth2FAModalProps> = ({
     }
 
     try {
-      const isRoot = setupTenantCode.trim().toUpperCase() === 'ROOT' ||
+      const isRoot = isRootSelected ||
+                     setupTenantCode.trim().toUpperCase() === 'ROOT' ||
                      (pendingEmail && pendingEmail.toLowerCase() === 'dzfleetai@gmail.com') ||
                      (emailInput && emailInput.toLowerCase() === 'dzfleetai@gmail.com');
 
@@ -300,9 +319,10 @@ export const Auth2FAModal: React.FC<Auth2FAModalProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          email: isRoot ? 'dzfleetai@gmail.com' : (pendingEmail || emailInput),
-          tenantCode: setupTenantCode.trim().toUpperCase(),
-          tenantId: setupTenantCode.trim().toUpperCase(),
+          isRootMode: isRoot,
+          email: isRoot ? (isMultiRoot ? (pendingEmail || emailInput).trim() : '') : (pendingEmail || emailInput).trim(),
+          tenantCode: isRoot ? 'ROOT' : setupTenantCode.trim().toUpperCase(),
+          tenantId: isRoot ? 'ROOT' : setupTenantCode.trim().toUpperCase(),
           token: setupToken.trim(),
           newPassword: newPasswordInput,
         }),
@@ -313,7 +333,9 @@ export const Auth2FAModal: React.FC<Auth2FAModalProps> = ({
 
       setSetupSuccessMsg('Votre mot de passe fort a été configuré avec succès ! Redirection vers la connexion...');
       setPasswordInput(newPasswordInput);
-      setTenantCodeInput(setupTenantCode.trim().toUpperCase());
+      if (!isRoot) {
+        setTenantCodeInput(setupTenantCode.trim().toUpperCase());
+      }
       setTimeout(() => {
         setStep('credentials');
         setSetupSuccessMsg(null);
@@ -335,6 +357,7 @@ export const Auth2FAModal: React.FC<Auth2FAModalProps> = ({
     setErrorMsg(null);
 
     try {
+      const isRoot2FA = pendingRole === 'root' || isRootSelected || tenantCodeInput.trim().toUpperCase() === 'ROOT';
       const res = await fetch('/api/auth/verify-2fa', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -342,8 +365,8 @@ export const Auth2FAModal: React.FC<Auth2FAModalProps> = ({
           email: pendingEmail || emailInput,
           role: pendingRole,
           code: totpCode.trim(),
-          tenantCode: tenantCodeInput.trim().toUpperCase(),
-          tenantId: tenantCodeInput.trim().toUpperCase() === 'ROOT' ? 'platform-root' : tenantCodeInput.trim().toUpperCase(),
+          tenantCode: isRoot2FA ? 'ROOT' : tenantCodeInput.trim().toUpperCase(),
+          tenantId: isRoot2FA ? 'platform-root' : tenantCodeInput.trim().toUpperCase(),
         }),
       });
 
@@ -510,44 +533,63 @@ export const Auth2FAModal: React.FC<Auth2FAModalProps> = ({
               </div>
             </div>
 
-            {/* Tenant Code Input (Zero Discovery - Aucune liste des entreprises exposée) */}
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                  <Building2 className="w-3.5 h-3.5 text-emerald-500" />
-                  Code Organisation (Tenant Code) *
-                </label>
-                <span className="text-[10px] text-slate-400 font-medium">Fourni par Root</span>
+            {/* Bandeau d'accès Root global (Multi-Tenants : aucun Code Organisation demandé) */}
+            {isRootSelected && (
+              <div className="p-3 rounded-xl bg-purple-50 dark:bg-purple-950/30 border border-purple-500/25 text-purple-900 dark:text-purple-200 text-xs space-y-0.5">
+                <div className="font-bold flex items-center gap-1.5">
+                  <span>👑</span>
+                  Supervision Plateforme (Tous les Tenants)
+                </div>
+                <p className="text-[11px] text-purple-700 dark:text-purple-300/90">
+                  {isMultiRoot
+                    ? 'Saisissez votre email Root et votre mot de passe pour recevoir votre code A2F.'
+                    : 'Saisissez votre mot de passe Root pour recevoir votre code de validation A2F.'}
+                </p>
               </div>
-              <input
-                type="text"
-                required
-                placeholder="Ex: SONATRACH-001 (ou ROOT pour Plateforme)"
-                value={tenantCodeInput}
-                onChange={e => setTenantCodeInput(e.target.value.toUpperCase())}
-                className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-mono font-bold tracking-wider uppercase text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              />
-              <p className="text-[10px] text-slate-400 mt-1 flex items-center gap-1">
-                <Lock className="w-3 h-3 text-emerald-500 shrink-0" />
-                Isolation stricte (Zero Discovery) : aucune liste publique d'entreprises n'est divulguée.
-              </p>
-            </div>
+            )}
 
-            {/* Email / Identifiant */}
-            <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1 flex items-center gap-1.5">
-                <Mail className="w-3.5 h-3.5 text-slate-400" />
-                Identifiant / Email Personnel *
-              </label>
-              <input
-                type="email"
-                required
-                placeholder="ex: SuperAdmin@sonatrach.com ou user@gmail.com"
-                value={emailInput}
-                onChange={e => setEmailInput(e.target.value)}
-                className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-mono text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              />
-            </div>
+            {/* Tenant Code Input (masqué en mode Root car Root supervise l'ensemble des tenants) */}
+            {!isRootSelected && (
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                    <Building2 className="w-3.5 h-3.5 text-emerald-500" />
+                    Code Organisation (Tenant Code) *
+                  </label>
+                  <span className="text-[10px] text-slate-400 font-medium">Fourni par Root</span>
+                </div>
+                <input
+                  type="text"
+                  required
+                  placeholder="Ex: SONATRACH-001"
+                  value={tenantCodeInput}
+                  onChange={e => setTenantCodeInput(e.target.value.toUpperCase())}
+                  className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-mono font-bold tracking-wider uppercase text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+                <p className="text-[10px] text-slate-400 mt-1 flex items-center gap-1">
+                  <Lock className="w-3 h-3 text-emerald-500 shrink-0" />
+                  Isolation stricte (Zero Discovery) : aucune liste publique d'entreprises n'est divulguée.
+                </p>
+              </div>
+            )}
+
+            {/* Email / Identifiant (affiché pour les tenants, et en mode Root dès que plusieurs comptes Root existent) */}
+            {(!isRootSelected || isMultiRoot) && (
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1 flex items-center gap-1.5">
+                  <Mail className="w-3.5 h-3.5 text-slate-400" />
+                  {isRootSelected ? 'Email Superviseur Root *' : 'Identifiant / Email Personnel *'}
+                </label>
+                <input
+                  type="email"
+                  required
+                  placeholder={isRootSelected ? 'ex: superviseur@domaine.dz' : 'ex: SuperAdmin@sonatrach.com ou user@gmail.com'}
+                  value={emailInput}
+                  onChange={e => setEmailInput(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-mono text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+            )}
 
             {/* Mot de passe */}
             <div>
@@ -559,18 +601,20 @@ export const Auth2FAModal: React.FC<Auth2FAModalProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    const cleanCode = tenantCodeInput.trim().toUpperCase();
-                    const cleanEmail = emailInput.trim();
+                    const cleanCode = isRootSelected ? 'ROOT' : tenantCodeInput.trim().toUpperCase();
+                    const cleanEmail = (isRootSelected && !isMultiRoot) ? '' : emailInput.trim();
                     setPendingEmail(cleanEmail);
                     setSetupTenantCode(cleanCode);
                     setStep('setup_password');
-                    if (cleanCode === 'ROOT' || cleanEmail.toLowerCase() === 'dzfleetai@gmail.com') {
-                      handleRequestRootResetCode();
+                    if (isRootSelected || cleanCode === 'ROOT' || cleanEmail.toLowerCase() === 'dzfleetai@gmail.com') {
+                      if (!isMultiRoot || cleanEmail) {
+                        handleRequestRootResetCode(cleanEmail);
+                      }
                     }
                   }}
                   className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 hover:underline"
                 >
-                  Première connexion ? Définir mon mot de passe
+                  {isRootSelected ? 'Modifier le mot de passe Root (A2F)' : 'Première connexion ? Définir mon mot de passe'}
                 </button>
               </div>
               <div className="relative">
@@ -623,7 +667,8 @@ export const Auth2FAModal: React.FC<Auth2FAModalProps> = ({
             ) : (
               <>
                 {(() => {
-                  const isRootSetup = setupTenantCode.trim().toUpperCase() === 'ROOT' ||
+                  const isRootSetup = isRootSelected ||
+                                      setupTenantCode.trim().toUpperCase() === 'ROOT' ||
                                       (pendingEmail && pendingEmail.toLowerCase() === 'dzfleetai@gmail.com') ||
                                       (emailInput && emailInput.toLowerCase() === 'dzfleetai@gmail.com');
 
@@ -636,39 +681,43 @@ export const Auth2FAModal: React.FC<Auth2FAModalProps> = ({
                         </div>
                         <p>
                           {isRootSetup
-                            ? "Pour modifier le mot de passe du Superviseur Root Plateforme, un code de validation A2F souverain est expédié par email à dzfleetai@gmail.com."
+                            ? "Pour modifier le mot de passe Superviseur Root Plateforme, un code de validation A2F souverain est expédié sur l'adresse email Root associée."
                             : "Ce mot de passe n'est connu que de vous seul. Veuillez renseigner le Code Organisation et le Jeton d'activation communiqués par l'administrateur Root."}
                         </p>
                       </div>
 
-                      {/* Tenant Code */}
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                          Code Organisation (Tenant Code) * :
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          placeholder="Ex: SONATRACH-001"
-                          value={setupTenantCode}
-                          onChange={e => setSetupTenantCode(e.target.value.toUpperCase())}
-                          className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-mono font-bold tracking-wider uppercase text-emerald-600 dark:text-emerald-400"
-                        />
-                      </div>
+                      {/* Tenant Code (masqué pour Root) */}
+                      {!isRootSetup && (
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                            Code Organisation (Tenant Code) * :
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            placeholder="Ex: SONATRACH-001"
+                            value={setupTenantCode}
+                            onChange={e => setSetupTenantCode(e.target.value.toUpperCase())}
+                            className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-mono font-bold tracking-wider uppercase text-emerald-600 dark:text-emerald-400"
+                          />
+                        </div>
+                      )}
 
-                      {/* Email */}
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                          Identifiant / Adresse Email * :
-                        </label>
-                        <input
-                          type="email"
-                          required
-                          value={isRootSetup ? 'dzfleetai@gmail.com' : (pendingEmail || emailInput)}
-                          onChange={e => setPendingEmail(e.target.value)}
-                          className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-mono text-slate-900 dark:text-white"
-                        />
-                      </div>
+                      {/* Email (affiché pour les tenants, et pour Root en mode multi-Root) */}
+                      {(!isRootSetup || isMultiRoot) && (
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                            {isRootSetup ? 'Email Superviseur Root * :' : 'Identifiant / Adresse Email * :'}
+                          </label>
+                          <input
+                            type="email"
+                            required
+                            value={pendingEmail || emailInput}
+                            onChange={e => setPendingEmail(e.target.value)}
+                            className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-mono text-slate-900 dark:text-white"
+                          />
+                        </div>
+                      )}
 
                       {/* Token or A2F validation */}
                       {isRootSetup ? (
@@ -676,11 +725,11 @@ export const Auth2FAModal: React.FC<Auth2FAModalProps> = ({
                           <div className="flex items-center justify-between mb-1">
                             <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
                               <Key className="w-3.5 h-3.5 text-emerald-500" />
-                              Code A2F de Validation (expédié à dzfleetai@gmail.com) * :
+                              Code A2F de Validation * :
                             </label>
                             <button
                               type="button"
-                              onClick={handleRequestRootResetCode}
+                              onClick={() => handleRequestRootResetCode(pendingEmail || emailInput)}
                               disabled={isSendingResetA2F}
                               className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-1"
                             >
