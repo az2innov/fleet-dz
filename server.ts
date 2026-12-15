@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import express, { Request, Response } from 'express';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
@@ -6,6 +7,9 @@ import { processDriverMessage } from './server/geminiService.js';
 import { sendNotificationEmail } from './server/emailService.js';
 
 async function startServer() {
+  // Initialiser la persistance PostgreSQL (si DATABASE_URL est configurée sur Render/Neon/Supabase)
+  await fleetDb.initPersistence();
+
   const app = express();
   const PORT = Number(process.env.PORT || process.env.Port) || 3000;
 
@@ -36,7 +40,13 @@ async function startServer() {
 
   // Health check
   app.get('/api/health', (_req: Request, res: Response) => {
-    res.json({ status: 'ok', sovereign: true, time: new Date().toISOString() });
+    res.json({
+      status: 'ok',
+      sovereign: true,
+      persistence: fleetDb.getPersistenceStatus(),
+      tenantsCount: fleetDb.getTenants().length,
+      time: new Date().toISOString(),
+    });
   });
 
   // Sovereign Gateway & ANPDP Status info

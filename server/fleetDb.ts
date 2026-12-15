@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import pg from 'pg';
 import { 
   Tenant,
   TenantUser,
@@ -277,6 +278,11 @@ export function validateStrongPassword(password: string): { valid: boolean; erro
 export class FleetDatabase {
 
   private storageFilePath: string = path.join(process.cwd(), 'data', 'fleet_persistent_store.json');
+  private pgPool: pg.Pool | null = null;
+  private pgEnabled: boolean = false;
+  private pgLastSyncedAt: string | null = null;
+  private pgLastError: string | null = null;
+  private pgSaveChain: Promise<void> = Promise.resolve();
 
   private tenants: Tenant[] = [
     {
@@ -438,6 +444,46 @@ export class FleetDatabase {
       maintenanceLandline: '+213 21 92 10 25',
       maintenanceMobile: '+213 555 08 71 29',
       maintenanceEmail: 'maintenance@edeval-dz.com',
+    },
+    {
+      id: 'tenant-abdelaoui',
+      tenantCode: 'ABDELAOUI-009',
+      name: 'Abdelaoui',
+      slug: 'abdelaoui',
+      companyType: 'Énergie & Industrie',
+      wilaya: '16 - Alger',
+      nif: '000016001266023',
+      nis: '000016001266023001',
+      rc: '16/00-0126602B01',
+      address: 'Zone Industrielle Oued Smar 16059, Alger',
+      phone: '+213560383640',
+      email: 'diagnoform@gmail.com',
+      brandColor: '#059669',
+      plan: 'enterprise',
+      status: 'active',
+      createdAt: '2026-12-15T16:50:00.000Z',
+
+      // Gestionnaire du Parc
+      fleetManagerName: 'Laid Abdelaoui',
+      fleetManagerLandline: '+213560383640',
+      fleetManagerMobile: '+213560383640',
+      fleetManagerEmail: 'diagnoform@gmail.com',
+
+      // Assurance Flotte
+      insuranceName: 'CAAT',
+      insuranceAddress: '154 Cite El alia oued smar',
+      insurancePhone: '+213560383640',
+      insuranceContactName: 'Ameur Larbi',
+      insurancePolicyNumber: 'POL-CASH-HMD-2026-0091',
+      insuranceDeclarationMethod: 'distance',
+
+      // Service Maintenance
+      maintenanceType: 'interne',
+      maintenanceAddress: '154 Cite El alia oued smar',
+      maintenanceLeadName: 'Atelier Interne Abdelaoui',
+      maintenanceLandline: '+213560383640',
+      maintenanceMobile: '+213560383640',
+      maintenanceEmail: 'diagnoform@gmail.com',
     }
   ];
 
@@ -702,6 +748,24 @@ export class FleetDatabase {
       hasCustomPassword: false,
       status: 'active',
       createdAt: '2026-11-30T14:48:00.000Z',
+    },
+    // 6. Tenant: Abdelaoui
+    {
+      id: 'usr-abd-respparc',
+      tenantId: 'tenant-abdelaoui',
+      email: 'diagnoform@gmail.com',
+      name: 'Laid Abdelaoui',
+      role: 'fleet_manager',
+      department: 'Moyens généraux',
+      phone: '+213560383640',
+      mobilePhone: '+213560383640',
+      landlinePhone: '+213560383640',
+      passwordHash: 'Algeria2026!',
+      hasCustomPassword: false,
+      passwordResetToken: 'ACT-ABD009',
+      passwordResetExpires: '2027-12-31T23:59:59.000Z',
+      status: 'pending_password',
+      createdAt: '2026-12-15T16:52:00.000Z',
     },
   ];
 
@@ -3453,51 +3517,162 @@ export class FleetDatabase {
     this.loadDynamicState();
   }
 
+  private buildFullSnapshot() {
+    return {
+      version: 2,
+      savedAt: new Date().toISOString(),
+      tenants: this.tenants,
+      tenantUsers: this.tenantUsers,
+      vehicles: this.vehicles,
+      drivers: this.drivers,
+      prepaidFuelCards: this.prepaidFuelCards,
+      fuelVouchers: this.fuelVouchers,
+      fuelLogs: this.fuelLogs,
+      interventions: this.interventions,
+      missions: this.missions,
+      assignmentOrders: this.assignmentOrders,
+      maintenanceRecords: this.maintenanceRecords,
+      accidentClaims: this.accidentClaims,
+      alerts: this.alerts,
+      activityLogs: this.activityLogs,
+    };
+  }
+
+  private applySnapshot(data: any, replaceMode = false) {
+    if (!data || typeof data !== 'object') return;
+
+    const mergeById = <T extends { id: string }>(target: T[], incoming?: T[], extraMatcher?: (a: T, b: T) => boolean) => {
+      if (!Array.isArray(incoming)) return;
+      if (replaceMode) {
+        target.splice(0, target.length, ...incoming);
+        return;
+      }
+      for (const item of incoming) {
+        const idx = target.findIndex(existing => existing.id === item.id || (extraMatcher ? extraMatcher(existing, item) : false));
+        if (idx !== -1) {
+          target[idx] = item;
+        } else {
+          target.push(item);
+        }
+      }
+    };
+
+    mergeById(this.tenants, data.tenants);
+    mergeById(this.tenantUsers, data.tenantUsers, (a, b) => a.email.toLowerCase() === b.email.toLowerCase() && a.tenantId === b.tenantId);
+    mergeById(this.vehicles, data.vehicles);
+    mergeById(this.drivers, data.drivers);
+    mergeById(this.prepaidFuelCards, data.prepaidFuelCards);
+    mergeById(this.fuelVouchers, data.fuelVouchers);
+    mergeById(this.fuelLogs, data.fuelLogs);
+    mergeById(this.interventions, data.interventions);
+    mergeById(this.missions, data.missions);
+    mergeById(this.assignmentOrders, data.assignmentOrders);
+    mergeById(this.maintenanceRecords, data.maintenanceRecords);
+    mergeById(this.accidentClaims, data.accidentClaims);
+    mergeById(this.alerts, data.alerts);
+    mergeById(this.activityLogs, data.activityLogs);
+
+    // Sécurité : garantir que le compte Root primaire existe toujours
+    const hasRoot = this.tenantUsers.some(u => u.role === 'root');
+    if (!hasRoot) {
+      this.tenantUsers.unshift({
+        id: 'usr-root-1',
+        tenantId: 'platform-root',
+        email: 'dzfleetai@gmail.com',
+        name: 'Superviseur Root Plateforme',
+        role: 'root',
+        department: 'Direction Générale & Infrastructure Dz-Fleet',
+        phone: '+213 21 00 00 01',
+        passwordHash: 'Algeria2026!',
+        hasCustomPassword: true,
+        status: 'active',
+        createdAt: '2024-01-01T00:00:00Z',
+      });
+    }
+  }
+
+  public async initPersistence(): Promise<void> {
+    const dbUrl = (process.env.DATABASE_URL || '').trim();
+    if (!dbUrl) {
+      console.log('[FleetDatabase] DATABASE_URL non configurée — persistance sur fichier local JSON (éphémère sur Render Free).');
+      return;
+    }
+
+    try {
+      const isLocal = dbUrl.includes('localhost') || dbUrl.includes('127.0.0.1');
+      this.pgPool = new pg.Pool({
+        connectionString: dbUrl,
+        ssl: isLocal ? false : { rejectUnauthorized: false },
+        max: 5,
+        idleTimeoutMillis: 30000,
+        connectionTimeoutMillis: 10000,
+      });
+
+      await this.pgPool.query(`
+        CREATE TABLE IF NOT EXISTS fleet_app_state (
+          id TEXT PRIMARY KEY,
+          payload JSONB NOT NULL,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+      `);
+
+      const existing = await this.pgPool.query(
+        `SELECT payload, updated_at FROM fleet_app_state WHERE id = 'primary' LIMIT 1;`
+      );
+
+      this.pgEnabled = true;
+      this.pgLastError = null;
+
+      if (existing.rows.length > 0 && existing.rows[0].payload) {
+        this.applySnapshot(existing.rows[0].payload, true);
+        this.pgLastSyncedAt = existing.rows[0].updated_at
+          ? new Date(existing.rows[0].updated_at).toISOString()
+          : new Date().toISOString();
+        console.log(
+          `[FleetDatabase] ✅ PostgreSQL connecté et état restauré (${this.tenants.length} tenants, ${this.tenantUsers.length} comptes, ${this.vehicles.length} véhicules).`
+        );
+      } else {
+        // Premier démarrage avec une base PostgreSQL vierge : initialiser le snapshot complet
+        await this.persistSnapshotToPostgres(this.buildFullSnapshot());
+        console.log(
+          `[FleetDatabase] ✅ PostgreSQL connecté et initialisé avec ${this.tenants.length} tenants et ${this.tenantUsers.length} comptes.`
+        );
+      }
+    } catch (err: any) {
+      this.pgEnabled = false;
+      this.pgLastError = err?.message || String(err);
+      console.error('[FleetDatabase] ⚠️ Échec de connexion PostgreSQL (repli sur fichier local):', this.pgLastError);
+    }
+  }
+
+  private async persistSnapshotToPostgres(snapshot: any): Promise<void> {
+    if (!this.pgPool || !this.pgEnabled) return;
+    await this.pgPool.query(
+      `INSERT INTO fleet_app_state (id, payload, updated_at)
+       VALUES ('primary', $1::jsonb, NOW())
+       ON CONFLICT (id) DO UPDATE
+       SET payload = EXCLUDED.payload, updated_at = NOW();`,
+      [JSON.stringify(snapshot)]
+    );
+    this.pgLastSyncedAt = new Date().toISOString();
+    this.pgLastError = null;
+  }
+
+  public getPersistenceStatus() {
+    return {
+      mode: this.pgEnabled ? 'postgresql' : 'local_json_ephemeral',
+      durableAcrossRestarts: this.pgEnabled,
+      lastSyncedAt: this.pgLastSyncedAt,
+      lastError: this.pgLastError,
+    };
+  }
+
   private loadDynamicState() {
     try {
       if (fs.existsSync(this.storageFilePath)) {
         const raw = fs.readFileSync(this.storageFilePath, 'utf8');
         const data = JSON.parse(raw);
-        if (data.tenants && Array.isArray(data.tenants)) {
-          for (const t of data.tenants) {
-            const existingIdx = this.tenants.findIndex(existing => existing.id === t.id);
-            if (existingIdx !== -1) {
-              this.tenants[existingIdx] = t;
-            } else {
-              this.tenants.push(t);
-            }
-          }
-        }
-        if (data.tenantUsers && Array.isArray(data.tenantUsers)) {
-          for (const u of data.tenantUsers) {
-            const existingIdx = this.tenantUsers.findIndex(existing => existing.id === u.id || existing.email === u.email);
-            if (existingIdx !== -1) {
-              this.tenantUsers[existingIdx] = u;
-            } else {
-              this.tenantUsers.push(u);
-            }
-          }
-        }
-        if (data.vehicles && Array.isArray(data.vehicles)) {
-          for (const v of data.vehicles) {
-            const existingIdx = this.vehicles.findIndex(existing => existing.id === v.id);
-            if (existingIdx !== -1) {
-              this.vehicles[existingIdx] = v;
-            } else {
-              this.vehicles.push(v);
-            }
-          }
-        }
-        if (data.assignmentOrders && Array.isArray(data.assignmentOrders)) {
-          for (const oa of data.assignmentOrders) {
-            const existingIdx = this.assignmentOrders.findIndex(existing => existing.id === oa.id);
-            if (existingIdx !== -1) {
-              this.assignmentOrders[existingIdx] = oa;
-            } else {
-              this.assignmentOrders.push(oa);
-            }
-          }
-        }
+        this.applySnapshot(data, false);
       }
     } catch (err) {
       console.warn('[FleetDatabase] Impossible de charger persistent_store:', err);
@@ -3505,19 +3680,24 @@ export class FleetDatabase {
   }
 
   private saveDynamicState() {
+    const snapshot = this.buildFullSnapshot();
     try {
       const dataDir = path.dirname(this.storageFilePath);
       if (!fs.existsSync(dataDir)) {
         fs.mkdirSync(dataDir, { recursive: true });
       }
-      fs.writeFileSync(this.storageFilePath, JSON.stringify({
-        tenants: this.tenants,
-        tenantUsers: this.tenantUsers,
-        vehicles: this.vehicles,
-        assignmentOrders: this.assignmentOrders,
-      }, null, 2), 'utf8');
+      fs.writeFileSync(this.storageFilePath, JSON.stringify(snapshot, null, 2), 'utf8');
     } catch (err) {
       console.warn('[FleetDatabase] Impossible de sauvegarder persistent_store:', err);
+    }
+
+    if (this.pgEnabled && this.pgPool) {
+      this.pgSaveChain = this.pgSaveChain
+        .then(() => this.persistSnapshotToPostgres(snapshot))
+        .catch((err: any) => {
+          this.pgLastError = err?.message || String(err);
+          console.error('[FleetDatabase] Erreur sauvegarde PostgreSQL:', this.pgLastError);
+        });
     }
   }
 
@@ -4051,6 +4231,7 @@ export class FleetDatabase {
       comments,
     };
     this.drivers.unshift(newDriver);
+    this.saveDynamicState();
     return newDriver;
   }
 
@@ -4087,6 +4268,7 @@ export class FleetDatabase {
     }
 
     Object.assign(d, updates);
+    this.saveDynamicState();
     return d;
   }
 
@@ -4103,6 +4285,7 @@ export class FleetDatabase {
     };
     driver.comments.unshift(newComment);
     driver.managerNotes = newComment.text;
+    this.saveDynamicState();
     return newComment;
   }
 
@@ -4110,6 +4293,7 @@ export class FleetDatabase {
     const index = this.drivers.findIndex(d => d.id === id);
     if (index === -1) return false;
     this.drivers.splice(index, 1);
+    this.saveDynamicState();
     return true;
   }
 
@@ -4145,6 +4329,7 @@ export class FleetDatabase {
       if (driver) driver.status = 'on_mission';
     }
 
+    this.saveDynamicState();
     return newMission;
   }
 
@@ -4163,6 +4348,7 @@ export class FleetDatabase {
       if (driver) driver.status = 'on_mission';
     }
 
+    this.saveDynamicState();
     return m;
   }
 
@@ -4170,6 +4356,7 @@ export class FleetDatabase {
     const index = this.missions.findIndex(m => m.id === id);
     if (index === -1) return false;
     this.missions.splice(index, 1);
+    this.saveDynamicState();
     return true;
   }
 
@@ -4389,6 +4576,7 @@ export class FleetDatabase {
     });
 
     this.interventions.unshift(newItv);
+    this.saveDynamicState();
     return newItv;
   }
 
@@ -4396,6 +4584,7 @@ export class FleetDatabase {
     const itv = this.interventions.find(i => i.id === id);
     if (!itv) return undefined;
     Object.assign(itv, updates);
+    this.saveDynamicState();
     return itv;
   }
 
@@ -4422,6 +4611,7 @@ export class FleetDatabase {
       vehiclePlate: itv.vehiclePlate
     });
 
+    this.saveDynamicState();
     return itv;
   }
 
@@ -4504,6 +4694,7 @@ export class FleetDatabase {
       vehiclePlate: itv.vehiclePlate
     });
 
+    this.saveDynamicState();
     return itv;
   }
 
@@ -4601,6 +4792,7 @@ export class FleetDatabase {
       id: `pfc-${Date.now()}`,
     };
     this.prepaidFuelCards.push(newCard);
+    this.saveDynamicState();
     return newCard;
   }
 
@@ -4661,6 +4853,7 @@ export class FleetDatabase {
       vehiclePlate: newVoucher.vehiclePlate,
     });
 
+    this.saveDynamicState();
     return newVoucher;
   }
 
@@ -4782,6 +4975,7 @@ export class FleetDatabase {
       vehiclePlate: voucher.vehiclePlate,
     });
 
+    this.saveDynamicState();
     return { voucher, fuelLog: newLog };
   }
 
@@ -4813,6 +5007,7 @@ export class FleetDatabase {
         }
       });
     }
+    this.saveDynamicState();
     return newRecord;
   }
 
@@ -4855,6 +5050,7 @@ export class FleetDatabase {
       resolved: false,
     });
 
+    this.saveDynamicState();
     return newClaim;
   }
 
@@ -4864,6 +5060,7 @@ export class FleetDatabase {
     claim.insuranceTransmitted = true;
     claim.insuranceTransmittedTo = company;
     claim.status = 'insurance_processing';
+    this.saveDynamicState();
     return true;
   }
 
@@ -4880,6 +5077,7 @@ export class FleetDatabase {
     const alt = this.alerts.find(a => a.id === alertId);
     if (!alt) return false;
     alt.resolved = true;
+    this.saveDynamicState();
     return true;
   }
 
