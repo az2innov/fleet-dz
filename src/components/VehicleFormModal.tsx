@@ -99,11 +99,21 @@ export const VehicleFormModal: React.FC<VehicleFormModalProps> = ({
     vehicle?.tireWearPercentage ?? Math.min(100, Math.max(0, Math.round(((vehicle?.mileage || 50000) - (vehicle?.lastTireChangeKm || 0)) / (vehicle?.tireLifespanKm || 50000) * 100)))
   );
 
-  // Fleet & Consumptions
+  // Fleet & Consumptions & Vidanges par Véhicule
+  const initialInterval =
+    vehicle?.serviceIntervalKm && vehicle.serviceIntervalKm > 0
+      ? vehicle.serviceIntervalKm
+      : vehicle && vehicle.nextServiceKm > vehicle.lastServiceKm
+      ? vehicle.nextServiceKm - vehicle.lastServiceKm
+      : 10000;
+
   const [tankCapacityLiters, setTankCapacityLiters] = useState<number>(vehicle?.tankCapacityLiters || 50);
   const [averageConsumption, setAverageConsumption] = useState<number>(vehicle?.averageConsumption || 6.5);
-  const [lastServiceKm, setLastServiceKm] = useState<number>(vehicle?.lastServiceKm || 40000);
-  const [nextServiceKm, setNextServiceKm] = useState<number>(vehicle?.nextServiceKm || 50000);
+  const [serviceIntervalKm, setServiceIntervalKm] = useState<number>(initialInterval);
+  const [lastServiceKm, setLastServiceKm] = useState<number>(vehicle?.lastServiceKm ?? 40000);
+  const [nextServiceKm, setNextServiceKm] = useState<number>(
+    vehicle?.nextServiceKm ?? ((vehicle?.lastServiceKm ?? 40000) + initialInterval)
+  );
   const [driverId, setDriverId] = useState(vehicle?.driverId || (drivers[0]?.id || ''));
 
   // Insurance & Regulatory
@@ -155,8 +165,15 @@ export const VehicleFormModal: React.FC<VehicleFormModalProps> = ({
       setTireWearPercentage(vehicle.tireWearPercentage ?? 25);
       setTankCapacityLiters(vehicle.tankCapacityLiters);
       setAverageConsumption(vehicle.averageConsumption);
+      const vehInterval =
+        vehicle.serviceIntervalKm && vehicle.serviceIntervalKm > 0
+          ? vehicle.serviceIntervalKm
+          : vehicle.nextServiceKm > vehicle.lastServiceKm
+          ? vehicle.nextServiceKm - vehicle.lastServiceKm
+          : 10000;
+      setServiceIntervalKm(vehInterval);
       setLastServiceKm(vehicle.lastServiceKm);
-      setNextServiceKm(vehicle.nextServiceKm);
+      setNextServiceKm(vehicle.nextServiceKm || vehicle.lastServiceKm + vehInterval);
       setDriverId(vehicle.driverId);
       setInsuranceCompany(vehicle.insuranceCompany || 'CAAT');
       setInsuranceExpiry(vehicle.insuranceExpiry);
@@ -198,6 +215,7 @@ export const VehicleFormModal: React.FC<VehicleFormModalProps> = ({
       tankCapacityLiters: Number(tankCapacityLiters),
       averageConsumption: Number(averageConsumption),
       lastServiceKm: Number(lastServiceKm),
+      serviceIntervalKm: Number(serviceIntervalKm) > 0 ? Number(serviceIntervalKm) : 10000,
       nextServiceKm: Number(nextServiceKm),
       driverId: assignedDriver?.id || '',
       driverName: assignedDriver?.name || 'Non assigné',
@@ -760,6 +778,107 @@ export const VehicleFormModal: React.FC<VehicleFormModalProps> = ({
                 <div className="text-right">
                   <span className="text-lg font-black font-mono text-emerald-800 dark:text-emerald-300">
                     {(Number(acquisitionCostDZD || 0) + Number(totalMaintenanceCostDZD || 0)).toLocaleString('fr-DZ')} DA
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* SECTION: Périodicité & Suivi des Vidanges Moteur (Spécifique au Véhicule) */}
+            <div className="space-y-4 pt-4 border-t border-slate-100 dark:border-slate-800">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <h3 className="text-xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider flex items-center gap-1.5">
+                  <Wrench className="w-4 h-4" /> Périodicité des Vidanges Moteur (Spécifique à ce Véhicule)
+                </h3>
+                <span className="text-[11px] text-slate-400 dark:text-slate-500">
+                  Chaque véhicule possède son propre cycle kilométrique défini par le gestionnaire du parc
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Fréquence / Périodicité Vidange (km) <span className="text-emerald-500">*</span>
+                  </label>
+                  <input
+                    type="number"
+                    min={1000}
+                    step={500}
+                    required
+                    value={serviceIntervalKm}
+                    onChange={(e) => {
+                      const val = Math.max(0, Number(e.target.value));
+                      setServiceIntervalKm(val);
+                      if (val > 0) {
+                        setNextServiceKm(Number(lastServiceKm) + val);
+                      }
+                    }}
+                    placeholder="Ex: 12000"
+                    className="w-full bg-amber-50/50 dark:bg-[#0c121e] border border-amber-300 dark:border-amber-600/40 rounded-xl px-3 py-2 text-sm text-slate-900 dark:text-white font-mono font-bold focus:outline-none focus:ring-1 focus:ring-amber-500"
+                  />
+                  <div className="flex items-center gap-1 mt-1.5 flex-wrap">
+                    {[7500, 10000, 12000, 15000, 20000].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => {
+                          setServiceIntervalKm(preset);
+                          setNextServiceKm(Number(lastServiceKm) + preset);
+                        }}
+                        className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border transition-colors cursor-pointer ${
+                          serviceIntervalKm === preset
+                            ? 'bg-amber-600 text-white border-amber-600'
+                            : 'bg-slate-100 dark:bg-[#162033] text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-amber-50'
+                        }`}
+                      >
+                        {(preset / 1000).toLocaleString('fr-DZ')}k km
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Km Dernière Vidange Effectuée
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={lastServiceKm}
+                    onChange={(e) => {
+                      const val = Math.max(0, Number(e.target.value));
+                      setLastServiceKm(val);
+                      if (serviceIntervalKm > 0) {
+                        setNextServiceKm(val + Number(serviceIntervalKm));
+                      }
+                    }}
+                    className="w-full bg-slate-50 dark:bg-[#0c121e] border border-slate-200 dark:border-[#1e2a3f] rounded-xl px-3 py-2 text-sm text-slate-900 dark:text-white font-mono focus:outline-none focus:ring-1 focus:ring-amber-500"
+                  />
+                  <span className="text-[10px] text-slate-400 mt-0.5 block">
+                    Mis à jour automatiquement à chaque vidange validée
+                  </span>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Prochaine Vidange Prévue (km)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={nextServiceKm}
+                    onChange={(e) => setNextServiceKm(Math.max(0, Number(e.target.value)))}
+                    className="w-full bg-slate-50 dark:bg-[#0c121e] border border-slate-200 dark:border-[#1e2a3f] rounded-xl px-3 py-2 text-sm text-emerald-700 dark:text-emerald-400 font-mono font-bold focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                  />
+                  <span className="text-[10px] text-slate-400 mt-0.5 block">
+                    {mileage >= nextServiceKm ? (
+                      <strong className="text-rose-500">
+                        Échéance dépassée de {(mileage - nextServiceKm).toLocaleString('fr-DZ')} km !
+                      </strong>
+                    ) : (
+                      <span>
+                        Reste <strong className="text-emerald-600 dark:text-emerald-400">{(nextServiceKm - mileage).toLocaleString('fr-DZ')} km</strong> avant vidange
+                      </span>
+                    )}
                   </span>
                 </div>
               </div>

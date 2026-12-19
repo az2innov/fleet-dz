@@ -328,6 +328,7 @@ export const VehiclesList: React.FC<VehiclesListProps> = ({
       'Chauffeur Titulaire',
       'Telephone Chauffeur',
       'Odometre Actuel (km)',
+      'Periodicite Vidange (km)',
       'Prochaine Vidange (km)',
       'Usure Pneus (%)',
       'Cout Acquisition (DZD)',
@@ -358,6 +359,7 @@ export const VehiclesList: React.FC<VehiclesListProps> = ({
         `"${(v.driverName || 'Non affecté').replace(/"/g, '""')}"`,
         `"${v.driverPhone || ''}"`,
         `${v.mileage || 0}`,
+        `${v.serviceIntervalKm || Math.max(1000, (v.nextServiceKm || 0) - (v.lastServiceKm || 0)) || 10000}`,
         `${v.nextServiceKm || 0}`,
         `"${tireWear}"`,
         `${v.acquisitionCostDZD || 0}`,
@@ -905,7 +907,8 @@ export const VehiclesList: React.FC<VehiclesListProps> = ({
       /* 2. NIVEAU 2 : AFFICHAGE SOUS FORME DE FICHES DÉTAILLÉES (GRILLE EXISTANTE) */
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {filteredVehicles.map((v) => {
-          const servicePercentage = Math.min(100, Math.round(((v.mileage - v.lastServiceKm) / (v.nextServiceKm - v.lastServiceKm)) * 100));
+          const vehServiceInterval = v.serviceIntervalKm || Math.max(1, v.nextServiceKm - v.lastServiceKm);
+          const servicePercentage = Math.min(100, Math.max(0, Math.round(((v.mileage - v.lastServiceKm) / vehServiceInterval) * 100)));
           const isOverdue = v.mileage >= v.nextServiceKm;
           
           // 7. Usure des pneumatiques selon le kilométrage
@@ -1107,6 +1110,9 @@ export const VehiclesList: React.FC<VehiclesListProps> = ({
                     </span>
                     <span className={`text-sm font-bold font-mono mt-0.5 block ${isOverdue ? 'text-rose-500 font-bold' : 'text-slate-900 dark:text-white'}`}>
                       {v.nextServiceKm.toLocaleString('fr-DZ')} <span className="text-[10px] font-normal text-slate-400">km</span>
+                    </span>
+                    <span className="text-[9px] text-slate-400 block font-mono">
+                      Cycle : {(v.serviceIntervalKm || Math.max(1000, v.nextServiceKm - v.lastServiceKm) || 10000).toLocaleString('fr-DZ')} km
                     </span>
                   </div>
                 </div>

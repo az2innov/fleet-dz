@@ -256,7 +256,7 @@ export const FleetDashboard: React.FC<FleetDashboardProps> = ({
           badge: '🔧 Direction Technique & Ateliers • Sécurité Mécanique',
           badgeColor: 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30',
           title: 'Supervision Technique & Maintenance Prédictive',
-          description: 'Surveillance des odomètres réels, anticipation des vidanges (10 000 km), usure pneumatique et contrôles techniques.',
+          description: 'Surveillance des odomètres réels, anticipation des vidanges selon la périodicité propre à chaque véhicule, usure pneumatique et contrôles techniques.',
           actions: (
             <>
               <button
@@ -1073,7 +1073,10 @@ export const FleetDashboard: React.FC<FleetDashboardProps> = ({
                           {v.mileage.toLocaleString('fr-DZ')} km
                         </td>
                         <td className="py-3.5 px-4 font-mono font-semibold">
-                          {v.nextServiceKm.toLocaleString('fr-DZ')} km
+                          <div>{v.nextServiceKm.toLocaleString('fr-DZ')} km</div>
+                          <span className="text-[10px] text-slate-400 font-normal">
+                            Cycle : {(v.serviceIntervalKm || Math.max(1000, v.nextServiceKm - v.lastServiceKm) || 10000).toLocaleString('fr-DZ')} km
+                          </span>
                         </td>
                         <td className="py-3.5 px-4 font-mono font-bold">
                           {isOverdue ? (

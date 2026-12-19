@@ -508,7 +508,15 @@ export const VehicleDetailModal: React.FC<VehicleDetailModalProps> = ({
             <div className={`text-xl font-bold font-mono mt-1 ${vehicle.mileage >= vehicle.nextServiceKm ? 'text-rose-500 dark:text-rose-400' : 'text-slate-800 dark:text-slate-200'}`}>
               {vehicle.nextServiceKm.toLocaleString('fr-DZ')} km
             </div>
-            <p className="text-[10px] text-slate-400 dark:text-slate-500 mt-0.5">Intervalle standard Naftal</p>
+            <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+              Cycle véhicule : <strong>tous les {(vehicle.serviceIntervalKm || Math.max(1000, vehicle.nextServiceKm - vehicle.lastServiceKm) || 10000).toLocaleString('fr-DZ')} km</strong>
+              {' • '}
+              {vehicle.mileage >= vehicle.nextServiceKm ? (
+                <span className="text-rose-500 font-bold">Dépassée de {(vehicle.mileage - vehicle.nextServiceKm).toLocaleString('fr-DZ')} km</span>
+              ) : (
+                <span className="text-emerald-600 dark:text-emerald-400 font-semibold">Reste {(vehicle.nextServiceKm - vehicle.mileage).toLocaleString('fr-DZ')} km</span>
+              )}
+            </p>
           </div>
         </div>
 

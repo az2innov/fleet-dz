@@ -172,6 +172,7 @@ export interface Vehicle {
   averageConsumption: number; // L/100km
   lastServiceKm: number;
   nextServiceKm: number;
+  serviceIntervalKm?: number; // Périodicité de vidange définie par le gestionnaire de parc pour ce véhicule (en km, ex: 12000)
   insuranceCompany?: InsuranceCompany;
   insuranceExpiry: string; // YYYY-MM-DD
   technicalControlExpiry: string; // YYYY-MM-DD

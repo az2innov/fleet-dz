@@ -933,6 +933,15 @@ async function startServer() {
     res.json(fleetDb.getMaintenanceRecords(extractTenant(req)));
   });
 
+  app.post('/api/fleet/maintenance', (req: Request, res: Response) => {
+    try {
+      const created = fleetDb.addMaintenanceRecord(req.body, extractTenant(req));
+      res.status(201).json(created);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
   // Fleet Accident / Claims & Insurance Transmission
   app.get('/api/fleet/accidents', (req: Request, res: Response) => {
     res.json(fleetDb.getAccidentClaims(extractTenant(req)));

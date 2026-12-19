@@ -787,7 +787,8 @@ export class FleetDatabase {
       tankCapacityLiters: 50,
       averageConsumption: 7.2,
       lastServiceKm: 80000,
-      nextServiceKm: 90000,
+      serviceIntervalKm: 12000,
+      nextServiceKm: 92000,
       insuranceCompany: 'CAAT',
       insuranceExpiry: '2026-11-15',
       technicalControlExpiry: '2026-10-02',
@@ -3514,7 +3515,64 @@ export class FleetDatabase {
   // ===================== TENANTS CRUD & BACKUP / RESTORE =====================
 
   constructor() {
+    this.normalizeVehiclesServiceIntervals();
     this.loadDynamicState();
+    this.normalizeVehiclesServiceIntervals();
+  }
+
+  public getVehicleServiceInterval(v: Partial<Vehicle>): number {
+    if (v.serviceIntervalKm !== undefined && Number(v.serviceIntervalKm) > 0) {
+      return Number(v.serviceIntervalKm);
+    }
+    if (
+      v.nextServiceKm !== undefined &&
+      v.lastServiceKm !== undefined &&
+      Number(v.nextServiceKm) - Number(v.lastServiceKm) > 0
+    ) {
+      return Number(v.nextServiceKm) - Number(v.lastServiceKm);
+    }
+    return 10000;
+  }
+
+  private normalizeVehiclesServiceIntervals() {
+    for (const v of this.vehicles) {
+      const interval = this.getVehicleServiceInterval(v);
+      v.serviceIntervalKm = interval;
+      if (!v.nextServiceKm || v.nextServiceKm <= v.lastServiceKm) {
+        v.nextServiceKm = (v.lastServiceKm || 0) + interval;
+      }
+    }
+  }
+
+  private syncVehicleVidangeAlert(v: Vehicle) {
+    const interval = this.getVehicleServiceInterval(v);
+    if (v.mileage >= v.nextServiceKm) {
+      const existingAlert = this.alerts.find(
+        a => a.vehiclePlate === v.plate && a.type === 'vidange_overdue' && !a.resolved
+      );
+      if (!existingAlert) {
+        this.alerts.unshift({
+          id: `alt-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+          tenantId: v.tenantId,
+          vehicleId: v.id,
+          vehiclePlate: v.plate,
+          type: 'vidange_overdue',
+          severity: 'high',
+          title: `Vidange nécessaire (${v.plate})`,
+          message: `Le compteur du véhicule (${v.mileage.toLocaleString('fr-DZ')} km) a atteint ou dépassé l'échéance de vidange (${v.nextServiceKm.toLocaleString('fr-DZ')} km • périodicité ${interval.toLocaleString('fr-DZ')} km).`,
+          dueDate: 'Immédiat',
+          date: new Date().toISOString().split('T')[0],
+          actionRequired: `Planifier la vidange moteur (cycle ${interval.toLocaleString('fr-DZ')} km) et le remplacement des filtres.`,
+          resolved: false,
+        });
+      }
+    } else {
+      this.alerts.forEach(a => {
+        if ((a.vehicleId === v.id || a.vehiclePlate === v.plate) && a.type === 'vidange_overdue') {
+          a.resolved = true;
+        }
+      });
+    }
   }
 
   private buildFullSnapshot() {
@@ -3625,6 +3683,7 @@ export class FleetDatabase {
 
       if (existing.rows.length > 0 && existing.rows[0].payload) {
         this.applySnapshot(existing.rows[0].payload, true);
+        this.normalizeVehiclesServiceIntervals();
         this.pgLastSyncedAt = existing.rows[0].updated_at
           ? new Date(existing.rows[0].updated_at).toISOString()
           : new Date().toISOString();
@@ -4061,10 +4120,20 @@ export class FleetDatabase {
   addVehicle(vehicle: Omit<Vehicle, 'id'>, tenantId?: string): Vehicle {
     const targetTenant = tenantId || vehicle.tenantId || 'tenant-sonatrach';
     const ptac = vehicle.ptacKg || (vehicle.vehicleCategory === 'PL' ? 19000 : vehicle.vehicleCategory === 'SM' ? 26000 : 2000);
+    const serviceIntervalKm = this.getVehicleServiceInterval(vehicle);
+    const lastServiceKm = vehicle.lastServiceKm !== undefined ? Number(vehicle.lastServiceKm) : (Number(vehicle.mileage) || 0);
+    const nextServiceKm =
+      vehicle.nextServiceKm !== undefined && Number(vehicle.nextServiceKm) > lastServiceKm
+        ? Number(vehicle.nextServiceKm)
+        : lastServiceKm + serviceIntervalKm;
+
     const newVehicle: Vehicle = {
       ...vehicle,
       tenantId: targetTenant,
       id: `v-${Date.now()}`,
+      lastServiceKm,
+      serviceIntervalKm,
+      nextServiceKm,
       vehicleCategory: vehicle.vehicleCategory || 'VP',
       operationalMissionStatus: vehicle.operationalMissionStatus || 'reserve_depot',
       engineDisplacement: vehicle.engineDisplacement || '1.6L',
@@ -4097,6 +4166,7 @@ export class FleetDatabase {
       }
     };
     this.vehicles.unshift(newVehicle);
+    this.syncVehicleVidangeAlert(newVehicle);
     this.saveDynamicState();
     return newVehicle;
   }
@@ -4108,6 +4178,8 @@ export class FleetDatabase {
     const oldPlate = v.plate;
     const oldMileage = v.mileage;
     const oldOpStatus = v.operationalMissionStatus;
+    const oldInterval = this.getVehicleServiceInterval(v);
+    const oldNextService = v.nextServiceKm;
 
     // Si driverId est mis à jour et qu'on trouve le chauffeur, synchroniser nom et téléphone
     if (updates.driverId && (!updates.driverName || !updates.driverPhone)) {
@@ -4125,7 +4197,23 @@ export class FleetDatabase {
       updates.registrationYear = updates.year;
     }
 
+    // Si le gestionnaire modifie la périodicité de vidange ou le km dernière vidange, recalculer proprement la prochaine vidange
+    const intervalChanged = updates.serviceIntervalKm !== undefined && Number(updates.serviceIntervalKm) > 0;
+    const lastServiceChanged = updates.lastServiceKm !== undefined;
+
     Object.assign(v, updates);
+
+    const effectiveInterval = this.getVehicleServiceInterval(v);
+    v.serviceIntervalKm = effectiveInterval;
+    if (intervalChanged || lastServiceChanged) {
+      // Si nextServiceKm n'a pas été explicitement forcé à une valeur différente de (lastServiceKm + effectiveInterval), on l'aligne sur l'intervalle du véhicule
+      if (updates.nextServiceKm === undefined || Number(updates.nextServiceKm) <= v.lastServiceKm || intervalChanged) {
+        v.nextServiceKm = (Number(v.lastServiceKm) || 0) + effectiveInterval;
+      }
+    }
+
+    // Synchroniser les alertes de vidange selon le nouveau seuil du véhicule
+    this.syncVehicleVidangeAlert(v);
 
     // Recalcul automatique de l'usure des pneus si le kilométrage ou les paramètres pneus changent
     if (v.tireLifespanKm && v.tireLifespanKm > 0) {
@@ -4136,6 +4224,9 @@ export class FleetDatabase {
     const changes: string[] = [];
     if (updates.plate && updates.plate !== oldPlate) changes.push(`Immatriculation: ${oldPlate} → ${updates.plate}`);
     if (updates.mileage !== undefined && updates.mileage !== oldMileage) changes.push(`Odomètre: ${oldMileage} → ${updates.mileage} km`);
+    if (effectiveInterval !== oldInterval || v.nextServiceKm !== oldNextService) {
+      changes.push(`Vidange: tous les ${effectiveInterval.toLocaleString('fr-DZ')} km (prochaine à ${v.nextServiceKm.toLocaleString('fr-DZ')} km)`);
+    }
     if (updates.operationalMissionStatus && updates.operationalMissionStatus !== oldOpStatus) changes.push(`État: ${updates.operationalMissionStatus}`);
     if (changes.length === 0) changes.push('Mise à jour de la fiche technique');
 
@@ -4167,27 +4258,8 @@ export class FleetDatabase {
     const v = this.vehicles.find(veh => veh.plate === plate);
     if (!v) return false;
     v.mileage = mileage;
-
-    // Check if vidange is overdue
-    if (v.mileage >= v.nextServiceKm) {
-      const existingAlert = this.alerts.find(a => a.vehiclePlate === v.plate && a.type === 'vidange_overdue' && !a.resolved);
-      if (!existingAlert) {
-        this.alerts.unshift({
-          id: `alt-${Date.now()}`,
-          tenantId: v.tenantId,
-          vehicleId: v.id,
-          vehiclePlate: v.plate,
-          type: 'vidange_overdue',
-          severity: 'high',
-          title: `Vidange nécessaire (${v.plate})`,
-          message: `Le compteur du véhicule (${v.mileage.toLocaleString()} km) a atteint ou dépassé le seuil de vidange prévu (${v.nextServiceKm.toLocaleString()} km).`,
-          dueDate: 'Immédiat',
-          date: new Date().toISOString().split('T')[0],
-          actionRequired: 'Planifier la vidange Naftal et remplacement des filtres.',
-          resolved: false,
-        });
-      }
-    }
+    this.syncVehicleVidangeAlert(v);
+    this.saveDynamicState();
     return true;
   }
 
@@ -4661,6 +4733,7 @@ export class FleetDatabase {
       if (receptionData.odometerInKm && Number(receptionData.odometerInKm) > veh.mileage) {
         veh.mileage = Number(receptionData.odometerInKm);
       }
+      this.syncVehicleVidangeAlert(veh);
       veh.operationalMissionStatus = 'reserve_depot';
       veh.status = 'active';
 
@@ -4914,6 +4987,7 @@ export class FleetDatabase {
 
     if (vehicle && receiptData.odometerKm > vehicle.mileage) {
       vehicle.mileage = receiptData.odometerKm;
+      this.syncVehicleVidangeAlert(vehicle);
     }
 
     const newLog: FuelLog = {
@@ -4999,13 +5073,11 @@ export class FleetDatabase {
     
     const v = this.vehicles.find(veh => veh.plate === newRecord.vehiclePlate);
     if (v && newRecord.type === 'vidange') {
+      const interval = this.getVehicleServiceInterval(v);
+      v.serviceIntervalKm = interval;
       v.lastServiceKm = newRecord.odometerKm;
-      v.nextServiceKm = newRecord.odometerKm + 10000;
-      this.alerts.forEach(a => {
-        if (a.vehiclePlate === v.plate && a.type === 'vidange_overdue') {
-          a.resolved = true;
-        }
-      });
+      v.nextServiceKm = newRecord.odometerKm + interval;
+      this.syncVehicleVidangeAlert(v);
     }
     this.saveDynamicState();
     return newRecord;
